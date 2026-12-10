@@ -9,7 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,25 +22,30 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-private val NavyBackground = Color(0xFF1A3A6B)
-private val NavyDeep = Color(0xFF0B2350)
-private val NavyLand = Color(0xFF0A1F44)
-private val CardWhite = Color.White
-private val TextDark = Color(0xFF1F2937)
-private val DownloadGreen = Color(0xFF2E9E6A)
-private val UploadPink = Color(0xFFD81B60)
-private val ConnectGreen = Color(0xFF43A047)
-private val PowerIdle = Color.White
-private val PowerIconIdle = Color(0xFF37474F)
+// PALETA MOB NET VPN
+
+private val DarkBlue = Color(0xFF00194D)
+private val BackgroundTop = Color(0xFF00143E)
+private val BackgroundMiddle = Color(0xFF00215D)
+private val NeonBlue = Color(0xFF0865FF)
+private val GlobeBlue = Color(0xFF168AFF)
+private val GlobeDeepBlue = Color(0xFF00318D)
+private val ContinentColor = Color(0xFF00DDA5)
+private val DownloadGreen = Color(0xFF00DDA5)
+private val UploadPink = Color(0xFFFF1680)
+private val White = Color.White
 
 class MainActivity : ComponentActivity() {
 
@@ -145,20 +152,54 @@ fun VpnScreen(
     )
 
     Scaffold(
-        containerColor = NavyBackground,
+        containerColor = BackgroundTop,
         topBar = {
             CenterAlignedTopAppBar(
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = NavyBackground,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
+                    containerColor = BackgroundTop,
+                    titleContentColor = White,
+                    navigationIconContentColor = White
                 ),
+
+                // TÍTULO + REGISTOS COM SETA
                 title = {
-                    Text(
-                        "Mob Net VPN",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Mob Net VPN",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            maxLines = 1
+                        )
+
+                        TextButton(
+                            onClick = {
+                                showLogs = true
+                            },
+                            contentPadding = PaddingValues(
+                                horizontal = 4.dp,
+                                vertical = 0.dp
+                            )
+                        ) {
+                            Text(
+                                text = "Registos",
+                                color = White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = "Abrir registos",
+                                tint = NeonBlue,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
                 },
+
                 navigationIcon = {
                     IconButton(onClick = {}) {
                         Icon(
@@ -175,6 +216,15 @@ fun VpnScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            BackgroundTop,
+                            BackgroundMiddle,
+                            BackgroundTop
+                        )
+                    )
+                )
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -215,10 +265,10 @@ fun VpnScreen(
                 text = timer,
                 fontSize = 27.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = White
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -228,7 +278,6 @@ fun VpnScreen(
                     icon = Icons.Default.LocationOn,
                     label = "Servidores",
                     value = "Servidor 01",
-                    tint = Color(0xFFE53935),
                     onClick = {},
                     modifier = Modifier.weight(1f)
                 )
@@ -237,67 +286,16 @@ fun VpnScreen(
                     icon = Icons.Default.Settings,
                     label = "Configurações",
                     value = "SSH Tunnel",
-                    tint = Color(0xFF1E88E5),
                     onClick = {},
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Card(
-                onClick = { showLogs = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = CardWhite
-                ),
-                elevation = CardDefaults.cardElevation(4.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.ReceiptLong,
-                        contentDescription = "Registo",
-                        tint = Color(0xFF1E88E5)
-                    )
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Text(
-                        text = "Registo (Log)",
-                        color = TextDark,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = TextDark
-                    )
-                }
-            }
-
             Spacer(modifier = Modifier.height(18.dp))
 
             val buttonColor by animateColorAsState(
-                targetValue = if (connected) ConnectGreen else PowerIdle,
+                targetValue = if (connected) DownloadGreen else DarkBlue,
                 label = "powerButton"
-            )
-
-            val iconColor by animateColorAsState(
-                targetValue = if (connected) Color.White
-                else PowerIconIdle,
-                label = "powerIcon"
             )
 
             Button(
@@ -315,6 +313,7 @@ fun VpnScreen(
                     }
                 },
                 shape = CircleShape,
+                border = BorderStroke(2.dp, NeonBlue),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = buttonColor
                 ),
@@ -325,7 +324,7 @@ fun VpnScreen(
                     imageVector = Icons.Default.PowerSettingsNew,
                     contentDescription = if (connected)
                         "Desconectar" else "Conectar",
-                    tint = iconColor,
+                    tint = White,
                     modifier = Modifier.size(56.dp)
                 )
             }
@@ -334,9 +333,12 @@ fun VpnScreen(
         }
     }
 
+    // JANELA DE REGISTOS
     if (showLogs) {
         AlertDialog(
-            onDismissRequest = { showLogs = false },
+            onDismissRequest = {
+                showLogs = false
+            },
             title = {
                 Text("Registo (Log)")
             },
@@ -347,7 +349,7 @@ fun VpnScreen(
                     logs.forEach { entry ->
                         Text(
                             text = "• $entry",
-                            color = TextDark,
+                            color = White,
                             fontSize = 14.sp
                         )
                     }
@@ -355,11 +357,18 @@ fun VpnScreen(
             },
             confirmButton = {
                 TextButton(
-                    onClick = { showLogs = false }
+                    onClick = {
+                        showLogs = false
+                    }
                 ) {
-                    Text("Fechar")
+                    Text(
+                        "Fechar",
+                        color = NeonBlue
+                    )
                 }
-            }
+            },
+            containerColor = DarkBlue,
+            titleContentColor = White
         )
     }
 }
@@ -374,10 +383,10 @@ fun SpeedCard(
     Card(
         modifier = modifier.height(64.dp),
         shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, NeonBlue),
         colors = CardDefaults.cardColors(
-            containerColor = CardWhite
-        ),
-        elevation = CardDefaults.cardElevation(4.dp)
+            containerColor = DarkBlue
+        )
     ) {
         Row(
             modifier = Modifier
@@ -386,7 +395,11 @@ fun SpeedCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = null, tint = color)
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = color
+            )
 
             Spacer(modifier = Modifier.width(8.dp))
 
@@ -405,7 +418,6 @@ fun MenuCard(
     icon: ImageVector,
     label: String,
     value: String,
-    tint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -413,10 +425,10 @@ fun MenuCard(
         onClick = onClick,
         modifier = modifier.height(76.dp),
         shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, NeonBlue),
         colors = CardDefaults.cardColors(
-            containerColor = CardWhite
-        ),
-        elevation = CardDefaults.cardElevation(4.dp)
+            containerColor = DarkBlue
+        )
     ) {
         Row(
             modifier = Modifier
@@ -427,7 +439,7 @@ fun MenuCard(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = tint,
+                tint = NeonBlue,
                 modifier = Modifier.size(22.dp)
             )
 
@@ -440,7 +452,7 @@ fun MenuCard(
                 Text(
                     text = label,
                     fontSize = 10.sp,
-                    color = Color.Gray,
+                    color = White.copy(alpha = 0.65f),
                     fontWeight = FontWeight.Medium
                 )
 
@@ -449,7 +461,7 @@ fun MenuCard(
                 Text(
                     text = value,
                     fontSize = 14.sp,
-                    color = TextDark,
+                    color = White,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
@@ -461,45 +473,135 @@ fun MenuCard(
 @Composable
 fun Globe(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
+
         val radius = size.minDimension / 2
+        val center = Offset(
+            size.width / 2,
+            size.height / 2
+        )
+
+        // GLOBO AZUL
 
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFF2B5DA8),
-                    NavyDeep
+                    GlobeBlue,
+                    Color(0xFF0751C9),
+                    GlobeDeepBlue
                 ),
                 center = Offset(
-                    size.width * 0.4f,
-                    size.height * 0.3f
+                    size.width * 0.35f,
+                    size.height * 0.28f
                 ),
                 radius = radius * 1.8f
             ),
-            radius = radius
+            radius = radius,
+            center = center
         )
 
-        drawOval(
-            NavyLand,
-            Offset(size.width * 0.18f, size.height * 0.25f),
-            Size(size.width * 0.22f, size.height * 0.28f)
-        )
+        // LIMITA OS CONTINENTES AO INTERIOR DO GLOBO
 
-        drawOval(
-            NavyLand,
-            Offset(size.width * 0.28f, size.height * 0.55f),
-            Size(size.width * 0.14f, size.height * 0.28f)
-        )
+        val globeClip = Path().apply {
+            addOval(
+                Rect(
+                    center.x - radius,
+                    center.y - radius,
+                    center.x + radius,
+                    center.y + radius
+                )
+            )
+        }
 
-        drawOval(
-            NavyLand,
-            Offset(size.width * 0.50f, size.height * 0.22f),
-            Size(size.width * 0.36f, size.height * 0.22f)
-        )
+        fun px(value: Float): Float {
+            return center.x - radius + (radius * 2f * value)
+        }
 
-        drawOval(
-            NavyLand,
-            Offset(size.width * 0.52f, size.height * 0.45f),
-            Size(size.width * 0.20f, size.height * 0.36f)
+        fun py(value: Float): Float {
+            return center.y - radius + (radius * 2f * value)
+        }
+
+        // FORMAS DOS CONTINENTES
+
+        val continents = Path().apply {
+
+            // América do Norte
+            moveTo(px(0.12f), py(0.23f))
+            lineTo(px(0.19f), py(0.16f))
+            lineTo(px(0.28f), py(0.17f))
+            lineTo(px(0.36f), py(0.25f))
+            lineTo(px(0.33f), py(0.34f))
+            lineTo(px(0.28f), py(0.39f))
+            lineTo(px(0.24f), py(0.46f))
+            lineTo(px(0.19f), py(0.40f))
+            lineTo(px(0.16f), py(0.33f))
+            close()
+
+            // América Central
+            moveTo(px(0.27f), py(0.43f))
+            lineTo(px(0.34f), py(0.45f))
+            lineTo(px(0.37f), py(0.51f))
+            lineTo(px(0.33f), py(0.54f))
+            close()
+
+            // América do Sul
+            moveTo(px(0.32f), py(0.50f))
+            lineTo(px(0.40f), py(0.51f))
+            lineTo(px(0.42f), py(0.60f))
+            lineTo(px(0.39f), py(0.70f))
+            lineTo(px(0.36f), py(0.83f))
+            lineTo(px(0.32f), py(0.77f))
+            lineTo(px(0.29f), py(0.66f))
+            close()
+
+            // Europa e Ásia
+            moveTo(px(0.43f), py(0.25f))
+            lineTo(px(0.49f), py(0.18f))
+            lineTo(px(0.58f), py(0.17f))
+            lineTo(px(0.65f), py(0.21f))
+            lineTo(px(0.73f), py(0.20f))
+            lineTo(px(0.84f), py(0.27f))
+            lineTo(px(0.89f), py(0.35f))
+            lineTo(px(0.82f), py(0.41f))
+            lineTo(px(0.74f), py(0.38f))
+            lineTo(px(0.67f), py(0.44f))
+            lineTo(px(0.59f), py(0.39f))
+            lineTo(px(0.53f), py(0.42f))
+            lineTo(px(0.47f), py(0.35f))
+            close()
+
+            // África
+            moveTo(px(0.47f), py(0.40f))
+            lineTo(px(0.57f), py(0.40f))
+            lineTo(px(0.63f), py(0.48f))
+            lineTo(px(0.60f), py(0.59f))
+            lineTo(px(0.56f), py(0.72f))
+            lineTo(px(0.51f), py(0.68f))
+            lineTo(px(0.46f), py(0.55f))
+            close()
+
+            // Austrália
+            moveTo(px(0.75f), py(0.67f))
+            lineTo(px(0.83f), py(0.65f))
+            lineTo(px(0.88f), py(0.71f))
+            lineTo(px(0.84f), py(0.78f))
+            lineTo(px(0.77f), py(0.77f))
+            close()
+        }
+
+        clipPath(globeClip) {
+            drawPath(
+                path = continents,
+                color = ContinentColor
+            )
+        }
+
+        // CONTORNO DO GLOBO
+
+        drawCircle(
+            color = NeonBlue,
+            radius = radius,
+            center = center,
+            style = Stroke(width = 2.dp.toPx())
         )
     }
 }
