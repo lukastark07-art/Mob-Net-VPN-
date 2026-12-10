@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
@@ -28,6 +27,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 private val NavyBackground = Color(0xFF1A3A6B)
 private val NavyDeep = Color(0xFF0B2350)
@@ -90,8 +90,7 @@ class MainActivity : ComponentActivity() {
     private fun startVpnService() {
         if (!vpnAuthorized) return
 
-        val intent = Intent(this, MobVpnService::class.java)
-        startService(intent)
+        startService(Intent(this, MobVpnService::class.java))
 
         Toast.makeText(
             this,
@@ -118,6 +117,32 @@ fun VpnScreen(
     onDisconnect: () -> Unit
 ) {
     var connected by remember { mutableStateOf(false) }
+    var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var showLogs by remember { mutableStateOf(false) }
+
+    val logs = remember {
+        mutableStateListOf("MOB Net VPN iniciado")
+    }
+
+    LaunchedEffect(connected) {
+        if (connected) {
+            while (true) {
+                delay(1000)
+                elapsedSeconds++
+            }
+        }
+    }
+
+    val hours = elapsedSeconds / 3600
+    val minutes = (elapsedSeconds % 3600) / 60
+    val seconds = elapsedSeconds % 60
+
+    val timer = String.format(
+        "%02d:%02d:%02d",
+        hours,
+        minutes,
+        seconds
+    )
 
     Scaffold(
         containerColor = NavyBackground,
@@ -186,13 +211,23 @@ fun VpnScreen(
                 )
             }
 
+            Text(
+                text = timer,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 MenuCard(
                     icon = Icons.Default.LocationOn,
-                    label = "Servidor",
+                    label = "Servidores",
+                    value = "Servidor 01",
                     tint = Color(0xFFE53935),
                     onClick = {},
                     modifier = Modifier.weight(1f)
@@ -200,14 +235,59 @@ fun VpnScreen(
 
                 MenuCard(
                     icon = Icons.Default.Settings,
-                    label = "Configuração",
+                    label = "Configurações",
+                    value = "SSH Tunnel",
                     tint = Color(0xFF1E88E5),
                     onClick = {},
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Card(
+                onClick = { showLogs = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = CardWhite
+                ),
+                elevation = CardDefaults.cardElevation(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.ReceiptLong,
+                        contentDescription = "Registo",
+                        tint = Color(0xFF1E88E5)
+                    )
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Text(
+                        text = "Registo (Log)",
+                        color = TextDark,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Icon(
+                        Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextDark
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
 
             val buttonColor by animateColorAsState(
                 targetValue = if (connected) ConnectGreen else PowerIdle,
@@ -225,9 +305,13 @@ fun VpnScreen(
                     if (connected) {
                         onDisconnect()
                         connected = false
+                        elapsedSeconds = 0
+                        logs.add("VPN desligada")
                     } else {
                         onConnect()
                         connected = true
+                        elapsedSeconds = 0
+                        logs.add("Pedido de ligação VPN")
                     }
                 },
                 shape = CircleShape,
@@ -248,6 +332,35 @@ fun VpnScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    if (showLogs) {
+        AlertDialog(
+            onDismissRequest = { showLogs = false },
+            title = {
+                Text("Registo (Log)")
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    logs.forEach { entry ->
+                        Text(
+                            text = "• $entry",
+                            color = TextDark,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showLogs = false }
+                ) {
+                    Text("Fechar")
+                }
+            }
+        )
     }
 }
 
@@ -274,6 +387,7 @@ fun SpeedCard(
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(icon, contentDescription = null, tint = color)
+
             Spacer(modifier = Modifier.width(8.dp))
 
             Text(
@@ -290,13 +404,14 @@ fun SpeedCard(
 fun MenuCard(
     icon: ImageVector,
     label: String,
+    value: String,
     tint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
         onClick = onClick,
-        modifier = modifier.height(72.dp),
+        modifier = modifier.height(76.dp),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = CardWhite
@@ -306,17 +421,39 @@ fun MenuCard(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = tint)
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Text(
-                text = label,
-                fontSize = 18.sp,
-                color = TextDark
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(22.dp)
             )
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 10.sp,
+                    color = Color.Gray,
+                    fontWeight = FontWeight.Medium
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = value,
+                    fontSize = 14.sp,
+                    color = TextDark,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
