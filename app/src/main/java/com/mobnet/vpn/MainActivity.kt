@@ -26,18 +26,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
@@ -59,14 +60,11 @@ private val White = Color.White
 
 class MainActivity : ComponentActivity() {
 
-    private var vpnAuthorized = false
-
     private val vpnPermissionLauncher =
         registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
             if (result.resultCode == RESULT_OK) {
-                vpnAuthorized = true
                 startVpnService()
             } else {
                 Toast.makeText(
@@ -79,8 +77,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        vpnAuthorized = VpnService.prepare(this) == null
 
         setContent {
             MaterialTheme(
@@ -104,7 +100,6 @@ class MainActivity : ComponentActivity() {
         if (intent != null) {
             vpnPermissionLauncher.launch(intent)
         } else {
-            vpnAuthorized = true
             startVpnService()
         }
     }
@@ -137,7 +132,6 @@ data class DailyUsage(
 )
 
 private fun readDailyUsage(context: Context): DailyUsage {
-
     val rx = TrafficStats.getUidRxBytes(Process.myUid())
     val tx = TrafficStats.getUidTxBytes(Process.myUid())
 
@@ -156,7 +150,6 @@ private fun readDailyUsage(context: Context): DailyUsage {
     ).format(Date())
 
     val savedDate = prefs.getString("date", "")
-
     var baseRx = prefs.getLong("base_rx", -1L)
     var baseTx = prefs.getLong("base_tx", -1L)
 
@@ -195,14 +188,12 @@ private fun formatData(bytes: Long): String {
 
 private suspend fun fetchPublicIp(): String =
     withContext(Dispatchers.IO) {
-
         try {
             val connection = URL("https://ipwho.is/")
                 .openConnection() as HttpsURLConnection
 
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
-            connection.requestMethod = "GET"
 
             val response = connection.inputStream
                 .bufferedReader()
@@ -221,9 +212,8 @@ private suspend fun fetchPublicIp(): String =
             } else {
                 "Não foi possível obter o IP."
             }
-
         } catch (e: Exception) {
-            "Erro ao verificar o IP. Verifica a ligação à Internet."
+            "Erro ao verificar o IP. Verifica a Internet."
         }
     }
 
@@ -234,6 +224,8 @@ fun VpnScreen(
     onDisconnect: () -> Unit
 ) {
     val context = LocalContext.current
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
     var connected by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
@@ -254,7 +246,6 @@ fun VpnScreen(
     var dailyUsage by remember {
         mutableStateOf(DailyUsage(0, 0, false))
     }
-
     var dailyRefresh by remember { mutableIntStateOf(0) }
 
     val logs = remember {
@@ -297,6 +288,7 @@ fun VpnScreen(
     )
 
     ModalNavigationDrawer(
+        drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(
                 drawerContainerColor = DarkBlue
@@ -320,6 +312,7 @@ fun VpnScreen(
                     title = "Verificação de IP",
                     color = NeonBlue
                 ) {
+                    scope.launch { drawerState.close() }
                     showIp = true
                 }
 
@@ -328,6 +321,7 @@ fun VpnScreen(
                     title = "Consumo diário",
                     color = DownloadGreen
                 ) {
+                    scope.launch { drawerState.close() }
                     showDaily = true
                 }
 
@@ -336,6 +330,7 @@ fun VpnScreen(
                     title = "Registos",
                     color = White
                 ) {
+                    scope.launch { drawerState.close() }
                     showLogs = true
                 }
             }
@@ -356,7 +351,9 @@ fun VpnScreen(
                     navigationIcon = {
                         IconButton(
                             onClick = {
-                                // O menu é apresentado pelo drawer.
+                                scope.launch {
+                                    drawerState.open()
+                                }
                             }
                         ) {
                             Icon(
@@ -409,7 +406,6 @@ fun VpnScreen(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-
                 Spacer(Modifier.height(16.dp))
 
                 Row(
@@ -452,7 +448,11 @@ fun VpnScreen(
 
                 Text(
                     if (connected) "Ligação iniciada" else "Desligado",
-                    color = if (connected) DownloadGreen else White.copy(alpha = 0.7f),
+                    color = if (connected) {
+                        DownloadGreen
+                    } else {
+                        White.copy(alpha = 0.7f)
+                    },
                     fontSize = 14.sp
                 )
 
@@ -621,31 +621,389 @@ fun VpnScreen(
             text = {
                 Column {
                     if (ipLoading) {
-                        CircularProgressIndicator(
-                            color = NeonBlue
-                        )
+                        CircularProgressIndicator(color = NeonBlue)
                     } else {
-                        Text(
-                            ipInfo,
-                            color = White
-                        )
+                        Text(ipInfo, color = White)
                     }
                 }
             },
             confirmButton = {
-                TextButton(
-                    onClick = { ipRefresh++ }
-                ) {
+                TextButton(onClick = { ipRefresh++ }) {
                     Text("Atualizar", color = DownloadGreen)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showIp = false }) {
-                    Text("Fechar", color = White)
+                  Text("Fechar", color = White)
                 }
             }
         )
     }
 
     if (showDaily) {
-        val total = dailyUsage
+        val total = dailyUsage.download + dailyUsage.upload
+
+        AlertDialog(
+            onDismissRequest = { showDaily = false },
+            containerColor = DarkBlue,
+            title = {
+                Text("Consumo diário", color = White)
+            },
+            text = {
+                Column {
+                    if (!dailyUsage.available) {
+                        Text(
+                            "Não foi possível obter as estatísticas de tráfego.",
+                            color = White
+                        )
+                    } else {
+                        Text(
+                            "Download: ${formatData(dailyUsage.download)}",
+                            color = DownloadGreen
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Text(
+                            "Upload: ${formatData(dailyUsage.upload)}",
+                            color = UploadRed
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Text(
+                            "Total: ${formatData(total)}",
+                            color = White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Text(
+                        "Valores aproximados do tráfego desta aplicação.",
+                        color = White.copy(alpha = 0.65f),
+                        fontSize = 11.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { dailyRefresh++ }) {
+                    Text("Atualizar", color = DownloadGreen)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDaily = false }) {
+                    Text("Fechar", color = White)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DrawerOption(
+    icon: ImageVector,
+    title: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = color
+        )
+
+        Spacer(Modifier.width(16.dp))
+
+        Text(
+            title,
+            color = White,
+            fontSize = 15.sp
+        )
+    }
+}
+
+@Composable
+private fun SelectionDialog(
+    title: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DarkBlue,
+        title = {
+            Text(
+                title,
+                color = White,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column {
+                options.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(option) }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected == option,
+                            onClick = { onSelect(option) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = DownloadGreen,
+                                unselectedColor = White
+                            )
+                        )
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Text(option, color = White)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Fechar", color = DownloadGreen)
+            }
+        }
+    )
+}
+
+@Composable
+private fun SpeedIndicator(
+    title: String,
+    value: String,
+    color: Color,
+    icon: ImageVector
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(18.dp)
+            )
+
+            Spacer(Modifier.width(5.dp))
+
+            Text(
+                title,
+                color = color,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Text(
+            value,
+            color = White,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun MenuCard(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    iconColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.height(94.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = DarkBlue.copy(alpha = 0.85f)
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            NeonBlue.copy(alpha = 0.6f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = iconColor,
+                modifier = Modifier.size(23.dp)
+            )
+
+            Spacer(Modifier.height(5.dp))
+
+            Text(
+                label,
+                color = White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                value,
+                color = White.copy(alpha = 0.7f),
+                fontSize = 10.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun Globe(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val diameter = size.minDimension
+        val left = (size.width - diameter) / 2
+        val top = (size.height - diameter) / 2
+
+        val globeRect = androidx.compose.ui.geometry.Rect(
+            left,
+            top,
+            left + diameter,
+            top + diameter
+        )
+
+        val globePath = Path().apply {
+            addOval(globeRect)
+        }
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    GlobeBlue,
+                    Color(0xFF0751C9),
+                    GlobeDeepBlue
+                ),
+                center = Offset(
+                    left + diameter * 0.35f,
+                    top + diameter * 0.3f
+                ),
+                radius = diameter * 0.85f
+            ),
+            radius = diameter / 2,
+            center = Offset(
+                left + diameter / 2,
+                top + diameter / 2
+            )
+        )
+
+        clipPath(globePath) {
+            val sx = diameter
+            val sy = diameter
+
+            val northAmerica = Path().apply {
+                moveTo(left + sx * 0.12f, top + sy * 0.22f)
+                lineTo(left + sx * 0.25f, top + sy * 0.12f)
+                lineTo(left + sx * 0.40f, top + sy * 0.15f)
+                lineTo(left + sx * 0.45f, top + sy * 0.25f)
+                lineTo(left + sx * 0.37f, top + sy * 0.32f)
+                lineTo(left + sx * 0.33f, top + sy * 0.43f)
+                lineTo(left + sx * 0.24f, top + sy * 0.39f)
+                lineTo(left + sx * 0.18f, top + sy * 0.31f)
+                close()
+            }
+
+            val centralAmerica = Path().apply {
+                moveTo(left + sx * 0.30f, top + sy * 0.40f)
+                lineTo(left + sx * 0.39f, top + sy * 0.43f)
+                lineTo(left + sx * 0.43f, top + sy * 0.51f)
+                lineTo(left + sx * 0.37f, top + sy * 0.53f)
+                close()
+            }
+
+            val southAmerica = Path().apply {
+                moveTo(left + sx * 0.39f, top + sy * 0.52f)
+                lineTo(left + sx * 0.50f, top + sy * 0.55f)
+                lineTo(left + sx * 0.53f, top + sy * 0.66f)
+                lineTo(left + sx * 0.47f, top + sy * 0.84f)
+                lineTo(left + sx * 0.42f, top + sy * 0.75f)
+                lineTo(left + sx * 0.40f, top + sy * 0.62f)
+                close()
+            }
+
+            val europeAsia = Path().apply {
+                moveTo(left + sx * 0.49f, top + sy * 0.20f)
+                lineTo(left + sx * 0.62f, top + sy * 0.14f)
+                lineTo(left + sx * 0.78f, top + sy * 0.19f)
+                lineTo(left + sx * 0.88f, top + sy * 0.30f)
+                lineTo(left + sx * 0.80f, top + sy * 0.39f)
+                lineTo(left + sx * 0.70f, top + sy * 0.35f)
+                lineTo(left + sx * 0.63f, top + sy * 0.43f)
+                lineTo(left + sx * 0.54f, top + sy * 0.36f)
+                close()
+            }
+
+            val africa = Path().apply {
+                moveTo(left + sx * 0.53f, top + sy * 0.42f)
+                lineTo(left + sx * 0.68f, top + sy * 0.42f)
+                lineTo(left + sx * 0.70f, top + sy * 0.57f)
+                lineTo(left + sx * 0.63f, top + sy * 0.76f)
+                lineTo(left + sx * 0.56f, top + sy * 0.66f)
+                lineTo(left + sx * 0.51f, top + sy * 0.53f)
+                close()
+            }
+
+            val australia = Path().apply {
+                moveTo(left + sx * 0.76f, top + sy * 0.69f)
+                lineTo(left + sx * 0.86f, top + sy * 0.66f)
+                lineTo(left + sx * 0.91f, top + sy * 0.74f)
+                lineTo(left + sx * 0.84f, top + sy * 0.82f)
+                lineTo(left + sx * 0.77f, top + sy * 0.78f)
+                close()
+            }
+
+            listOf(
+                northAmerica,
+                centralAmerica,
+                southAmerica,
+                europeAsia,
+                africa,
+                australia
+            ).forEach { path ->
+                drawPath(
+                    path = path,
+                    color = ContinentColor
+                )
+            }
+        }
+
+        drawCircle(
+            color = NeonBlue,
+            radius = diameter / 2,
+            center = Offset(
+                left + diameter / 2,
+                top + diameter / 2
+            ),
+            style = Stroke(width = 3.dp.toPx())
+        )
+    }
+}
