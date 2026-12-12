@@ -276,7 +276,8 @@ private fun listenToServers(
 
             onUpdate(result)
         }
-}@OptIn(ExperimentalMaterial3Api::class)
+}
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VpnScreen(
     onConnect: () -> Unit,
@@ -640,7 +641,8 @@ fun VpnScreen(
                 }
             }
         }
-    }    if (showServer) {
+    }
+        if (showServer) {
         when {
             loadingServers -> {
                 AlertDialog(
@@ -936,7 +938,8 @@ fun VpnScreen(
             }
         )
     }
-}@Composable
+}
+@Composable
 private fun DrawerOption(
     icon: ImageVector,
     title: String,
