@@ -15,9 +15,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -36,9 +36,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
@@ -57,6 +58,18 @@ private val ContinentColor = Color(0xFF00DDA5)
 private val DownloadGreen = Color(0xFF00DDA5)
 private val UploadRed = Color(0xFFFF3030)
 private val White = Color.White
+
+// Dados públicos de configuração de cada servidor.
+// Não colocar passwords, tokens ou credenciais secretas nesta estrutura.
+data class ServerConfig(
+    val id: String = "",
+    val name: String = "",
+    val host: String = "",
+    val port: Int = 0,
+    val protocol: String = "",
+    val sni: String = "",
+    val payload: String = ""
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -207,7 +220,6 @@ private suspend fun fetchPublicIp(): String =
                 val ip = json.optString("ip", "Desconhecido")
                 val city = json.optString("city", "")
                 val country = json.optString("country", "")
-
                 "IP: $ip\nLocalização: $city, $country"
             } else {
                 "Não foi possível obter o IP."
@@ -216,7 +228,55 @@ private suspend fun fetchPublicIp(): String =
             "Erro ao verificar o IP. Verifica a Internet."
         }
     }
-    @OptIn(ExperimentalMaterial3Api::class)
+
+// Converte os documentos da coleção "servers" em configurações.
+private fun listenToServers(
+    onUpdate: (List<ServerConfig>) -> Unit,
+    onError: (String) -> Unit
+): ListenerRegistration {
+    return FirebaseFirestore.getInstance()
+        .collection("servers")
+        .addSnapshotListener { snapshot, error ->
+
+            if (error != null) {
+                onError("Erro ao carregar servidores: ${error.localizedMessage}")
+                return@addSnapshotListener
+            }
+
+            if (snapshot == null) {
+                onUpdate(emptyList())
+                return@addSnapshotListener
+            }
+
+            val result = snapshot.documents.mapNotNull { document ->
+                val name = document.getString("name").orEmpty()
+                val host = document.getString("host").orEmpty()
+                val protocol = document.getString("protocol").orEmpty()
+
+                val portValue = document.get("port")
+                val port = when (portValue) {
+                    is Number -> portValue.toInt()
+                    is String -> portValue.toIntOrNull() ?: 0
+                    else -> 0
+                }
+
+                ServerConfig(
+                    id = document.id,
+                    name = name,
+                    host = host,
+                    port = port,
+                    protocol = protocol,
+                    sni = document.getString("sni").orEmpty(),
+                    payload = document.getString("payload").orEmpty()
+                )
+            }.filter {
+                it.name.isNotBlank() &&
+                it.protocol.isNotBlank()
+            }
+
+            onUpdate(result)
+        }
+}@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VpnScreen(
     onConnect: () -> Unit,
@@ -235,8 +295,56 @@ fun VpnScreen(
     var showServer by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
 
-    var server by remember { mutableStateOf("SSH Server 01") }
-    var protocol by remember { mutableStateOf("SSH Tunnel") }
+    var servers by remember { mutableStateOf<List<ServerConfig>>(emptyList()) }
+    var loadingServers by remember { mutableStateOf(true) }
+    var firebaseError by remember { mutableStateOf("") }
+
+    var server by remember { mutableStateOf("") }
+    var protocol by remember { mutableStateOf("") }
+
+    val selectedServer = servers.firstOrNull {
+        it.name == server && it.protocol == protocol
+    } ?: servers.firstOrNull { it.name == server }
+
+    val availableProtocols = servers
+        .map { it.protocol }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sorted()
+
+    // Escuta alterações em tempo real na coleção "servers".
+    DisposableEffect(Unit) {
+        val registration = listenToServers(
+            onUpdate = { updatedServers ->
+                servers = updatedServers
+                loadingServers = false
+                firebaseError = ""
+
+                if (updatedServers.isEmpty()) {
+                    server = ""
+                    protocol = ""
+                } else {
+                    val currentStillExists = updatedServers.any {
+                        it.name == server && it.protocol == protocol
+                    }
+
+                    if (!currentStillExists) {
+                        val first = updatedServers.first()
+                        server = first.name
+                        protocol = first.protocol
+                    }
+                }
+            },
+            onError = { message ->
+                loadingServers = false
+                firebaseError = message
+            }
+        )
+
+        onDispose {
+            registration.remove()
+        }
+    }
 
     var ipInfo by remember { mutableStateOf("A verificar...") }
     var ipLoading by remember { mutableStateOf(false) }
@@ -401,7 +509,6 @@ fun VpnScreen(
                     verticalArrangement = Arrangement.SpaceEvenly
                 ) {
 
-                    // Indicadores de velocidade: sem os textos Download e Upload.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -437,11 +544,7 @@ fun VpnScreen(
                         )
 
                         Text(
-                            if (connected) {
-                                "Ligação iniciada"
-                            } else {
-                                "Desligado"
-                            },
+                            if (connected) "Ligação iniciada" else "Desligado",
                             color = if (connected) {
                                 DownloadGreen
                             } else {
@@ -451,7 +554,6 @@ fun VpnScreen(
                         )
                     }
 
-                    // As duas caixas têm a mesma largura.
                     Row(
                         modifier = Modifier.fillMaxWidth(0.82f),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -459,7 +561,11 @@ fun VpnScreen(
                         MenuCard(
                             icon = Icons.Default.LocationOn,
                             label = "Servidores",
-                            value = server,
+                            value = if (loadingServers) {
+                                "A carregar..."
+                            } else {
+                                server.ifBlank { "Indisponível" }
+                            },
                             iconColor = UploadRed,
                             cardHeight = cardHeight,
                             modifier = Modifier.weight(1f)
@@ -470,7 +576,7 @@ fun VpnScreen(
                         MenuCard(
                             icon = Icons.Default.Settings,
                             label = "Configurações",
-                            value = protocol,
+                            value = protocol.ifBlank { "Indisponível" },
                             iconColor = NeonBlue,
                             cardHeight = cardHeight,
                             modifier = Modifier.weight(1f)
@@ -495,12 +601,19 @@ fun VpnScreen(
                                 connected = false
                                 elapsedSeconds = 0
                                 logs.add("VPN desligada")
+                            } else if (selectedServer == null) {
+                                Toast.makeText(
+                                    context,
+                                    "Não há servidor disponível.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             } else {
                                 onConnect()
                                 connected = true
                                 elapsedSeconds = 0
                                 logs.add(
-                                    "Pedido de ligação: $server | $protocol"
+                                    "Pedido de ligação: ${selectedServer.name} | " +
+                                    "${selectedServer.protocol}"
                                 )
                             }
                         },
@@ -527,42 +640,171 @@ fun VpnScreen(
                 }
             }
         }
-    }
+    }    if (showServer) {
+        when {
+            loadingServers -> {
+                AlertDialog(
+                    onDismissRequest = { showServer = false },
+                    containerColor = DarkBlue,
+                    title = {
+                        Text("Servidores", color = White)
+                    },
+                    text = {
+                        CircularProgressIndicator(color = NeonBlue)
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showServer = false }) {
+                            Text("Fechar", color = White)
+                        }
+                    }
+                )
+            }
 
-    if (showServer) {
-        SelectionDialog(
-            title = "Selecionar servidor",
-            options = listOf(
-                "SSH Server 01",
-                "SSH Server 02",
-                "SSH Server 03"
-            ),
-            selected = server,
-            onSelect = {
-                server = it
-                logs.add("Servidor selecionado: $it")
-                showServer = false
-            },
-            onDismiss = { showServer = false }
-        )
+            servers.isEmpty() -> {
+                AlertDialog(
+                    onDismissRequest = { showServer = false },
+                    containerColor = DarkBlue,
+                    title = {
+                        Text("Servidores", color = White)
+                    },
+                    text = {
+                        Text(
+                            firebaseError.ifBlank {
+                                "Nenhum servidor disponível no momento."
+                            },
+                            color = White
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showServer = false }) {
+                            Text("Fechar", color = DownloadGreen)
+                        }
+                    }
+                )
+            }
+
+            else -> {
+                AlertDialog(
+                    onDismissRequest = { showServer = false },
+                    containerColor = DarkBlue,
+                    title = {
+                        Text(
+                            "Selecionar servidor",
+                            color = White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 350.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            servers.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            server = item.name
+                                            protocol = item.protocol
+                                            logs.add(
+                                                "Servidor selecionado: ${item.name}"
+                                            )
+                                            showServer = false
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = selectedServer?.id == item.id,
+                                        onClick = {
+                                            server = item.name
+                                            protocol = item.protocol
+                                            logs.add(
+                                                "Servidor selecionado: ${item.name}"
+                                            )
+                                            showServer = false
+                                        },
+                                        colors = RadioButtonDefaults.colors(
+                                            selectedColor = DownloadGreen,
+                                            unselectedColor = White
+                                        )
+                                    )
+
+                                    Spacer(Modifier.width(8.dp))
+
+                                    Column {
+                                        Text(
+                                            item.name,
+                                            color = White,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            item.protocol,
+                                            color = DownloadGreen,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showServer = false }) {
+                            Text("Fechar", color = DownloadGreen)
+                        }
+                    }
+                )
+            }
+        }
     }
 
     if (showSettings) {
-        SelectionDialog(
-            title = "Selecionar protocolo",
-            options = listOf(
-                "SSH Tunnel",
-                "V2Ray",
-                "UDP"
-            ),
-            selected = protocol,
-            onSelect = {
-                protocol = it
-                logs.add("Protocolo selecionado: $it")
-                showSettings = false
-            },
-            onDismiss = { showSettings = false }
-        )
+        if (availableProtocols.isEmpty()) {
+            AlertDialog(
+                onDismissRequest = { showSettings = false },
+                containerColor = DarkBlue,
+                title = {
+                    Text("Protocolos", color = White)
+                },
+                text = {
+                    Text(
+                        if (loadingServers) {
+                            "A carregar protocolos..."
+                        } else {
+                            "Nenhum protocolo disponível no Firestore."
+                        },
+                        color = White
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSettings = false }) {
+                        Text("Fechar", color = DownloadGreen)
+                    }
+                }
+            )
+        } else {
+            SelectionDialog(
+                title = "Selecionar protocolo",
+                options = availableProtocols,
+                selected = protocol,
+                onSelect = { chosenProtocol ->
+                    protocol = chosenProtocol
+
+                    val matchingServer = servers.firstOrNull {
+                        it.protocol == chosenProtocol
+                    }
+
+                    if (matchingServer != null) {
+                        server = matchingServer.name
+                    }
+
+                    logs.add("Protocolo selecionado: $chosenProtocol")
+                    showSettings = false
+                },
+                onDismiss = { showSettings = false }
+            )
+        }
     }
 
     if (showLogs) {
@@ -694,8 +936,7 @@ fun VpnScreen(
             }
         )
     }
-}
-@Composable
+}@Composable
 private fun DrawerOption(
     icon: ImageVector,
     title: String,
