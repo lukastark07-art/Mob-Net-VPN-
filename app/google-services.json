@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "380329929566",
+    "project_id": "mob-net-vpn-panel",
+    "storage_bucket": "mob-net-vpn-panel.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:380329929566:android:b837f2b0b8bfdda3543dcf",
+        "android_client_info": {
+          "package_name": "com.mobnet.vpn"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyALGT9o9oRFGd2KEvw8671b7GnHZ0llGB4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
