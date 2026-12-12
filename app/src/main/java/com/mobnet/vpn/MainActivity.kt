@@ -40,6 +40,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
@@ -284,179 +285,176 @@ fun VpnScreen(
     onDisconnect: () -> Unit
 ) {
     val context = LocalContext.current
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
     var connected by remember { mutableStateOf(false) }
-    var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var connecting by remember { mutableStateOf(false) }
 
-    var showLogs by remember { mutableStateOf(false) }
-    var showIp by remember { mutableStateOf(false) }
-    var showDaily by remember { mutableStateOf(false) }
+    var selectedServer by remember {
+        mutableStateOf<ServerConfig?>(null)
+    }
+
+    var selectedProtocol by remember {
+        mutableStateOf("SSH Tunnel")
+    }
+
     var showServer by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    var showProtocol by remember { mutableStateOf(false) }
+    var showIP by remember { mutableStateOf(false) }
+    var showUsage by remember { mutableStateOf(false) }
+    var showLogs by remember { mutableStateOf(false) }
 
-    var servers by remember { mutableStateOf<List<ServerConfig>>(emptyList()) }
-    var loadingServers by remember { mutableStateOf(true) }
-    var firebaseError by remember { mutableStateOf("") }
+    var drawerState = rememberDrawerState(
+        initialValue = DrawerValue.Closed
+    )
 
-    var server by remember { mutableStateOf("") }
-    var protocol by remember { mutableStateOf("") }
+    var servers by remember {
+        mutableStateOf<List<ServerConfig>>(emptyList())
+    }
 
-    val selectedServer = servers.firstOrNull {
-        it.name == server && it.protocol == protocol
-    } ?: servers.firstOrNull { it.name == server }
+    var publicIP by remember {
+        mutableStateOf("A verificar...")
+    }
 
-    val availableProtocols = servers
-        .map { it.protocol }
-        .filter { it.isNotBlank() }
-        .distinct()
-        .sorted()
+    var uploadSpeed by remember {
+        mutableStateOf("0 KB/s")
+    }
 
-    // Escuta alterações em tempo real na coleção "servers".
-    DisposableEffect(Unit) {
-        val registration = listenToServers(
-            onUpdate = { updatedServers ->
-                servers = updatedServers
-                loadingServers = false
-                firebaseError = ""
+    var downloadSpeed by remember {
+        mutableStateOf("0 KB/s")
+    }
 
-                if (updatedServers.isEmpty()) {
-                    server = ""
-                    protocol = ""
-                } else {
-                    val currentStillExists = updatedServers.any {
-                        it.name == server && it.protocol == protocol
-                    }
+    var connectionTime by remember {
+        mutableStateOf(0L)
+    }
 
-                    if (!currentStillExists) {
-                        val first = updatedServers.first()
-                        server = first.name
-                        protocol = first.protocol
-                    }
-                }
-            },
-            onError = { message ->
-                loadingServers = false
-                firebaseError = message
+    var logs by remember {
+        mutableStateOf(listOf("MOB Net VPN iniciado"))
+    }
+
+    var dailyUsage by remember {
+        mutableStateOf(readDailyUsage(context))
+    }
+
+    LaunchedEffect(Unit) {
+        listenToServers { result ->
+            servers = result
+
+            if (selectedServer == null && result.isNotEmpty()) {
+                selectedServer = result.first()
             }
-        )
-
-        onDispose {
-            registration.remove()
         }
     }
 
-    var ipInfo by remember { mutableStateOf("A verificar...") }
-    var ipLoading by remember { mutableStateOf(false) }
-    var ipRefresh by remember { mutableIntStateOf(0) }
-
-    var dailyUsage by remember {
-        mutableStateOf(DailyUsage(0, 0, false))
-    }
-    var dailyRefresh by remember { mutableIntStateOf(0) }
-
-    val logs = remember {
-        mutableStateListOf("MOB Net VPN iniciado")
+    LaunchedEffect(Unit) {
+        while (true) {
+            publicIP = fetchPublicIp()
+            delay(30000)
+        }
     }
 
     LaunchedEffect(connected) {
-        while (connected) {
-            delay(1000)
-            elapsedSeconds++
-        }
-    }
-
-    LaunchedEffect(showIp, ipRefresh) {
-        if (showIp) {
-            ipLoading = true
-            ipInfo = fetchPublicIp()
-            ipLoading = false
-        }
-    }
-
-    LaunchedEffect(showDaily, dailyRefresh) {
-        if (showDaily) {
-            dailyUsage = withContext(Dispatchers.IO) {
-                readDailyUsage(context)
+        if (connected) {
+            while (connected) {
+                delay(1000)
+                connectionTime++
             }
+        } else {
+            connectionTime = 0
         }
     }
 
-    val hours = elapsedSeconds / 3600
-    val minutes = (elapsedSeconds % 3600) / 60
-    val seconds = elapsedSeconds % 60
+    LaunchedEffect(connected) {
+        while (true) {
+            val received = TrafficStats.getUidRxBytes(
+                Process.myUid()
+            )
 
-    val timer = String.format(
-        Locale.getDefault(),
-        "%02d:%02d:%02d",
-        hours,
-        minutes,
-        seconds
-    )
+            val sent = TrafficStats.getUidTxBytes(
+                Process.myUid()
+            )
+
+            downloadSpeed = formatData(received)
+            uploadSpeed = formatData(sent)
+
+            dailyUsage = readDailyUsage(context)
+
+            delay(1000)
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = DarkBlue
-            ) {
-                Spacer(Modifier.height(28.dp))
-
+            ModalDrawerSheet {
                 Text(
-                    "MOB NET VPN",
-                    color = White,
-                    fontSize = 23.sp,
+                    text = "MOB Net VPN",
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
+                    color = Color.Red,
                     modifier = Modifier.padding(20.dp)
                 )
 
-                HorizontalDivider(
-                    color = White.copy(alpha = 0.15f)
-                )
+                Divider()
 
                 DrawerOption(
-                    icon = Icons.Default.Language,
-                    title = "Verificação de IP",
-                    color = NeonBlue
+                    title = "Endereço IP",
+                    icon = Icons.Default.Language
                 ) {
-                    scope.launch { drawerState.close() }
-                    showIp = true
+                    scope.launch {
+                        drawerState.close()
+                        showIP = true
+                    }
                 }
 
                 DrawerOption(
-                    icon = Icons.Default.DataUsage,
                     title = "Consumo diário",
-                    color = DownloadGreen
+                    icon = Icons.Default.DataUsage
                 ) {
-                    scope.launch { drawerState.close() }
-                    showDaily = true
+                    scope.launch {
+                        drawerState.close()
+                        showUsage = true
+                    }
                 }
 
                 DrawerOption(
-                    icon = Icons.Default.History,
                     title = "Registos",
-                    color = White
+                    icon = Icons.Default.List
                 ) {
-                    scope.launch { drawerState.close() }
-                    showLogs = true
+                    scope.launch {
+                        drawerState.close()
+                        showLogs = true
+                    }
                 }
             }
         }
     ) {
         Scaffold(
-            containerColor = BackgroundTop,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            "Mob Net VPN",
-                            color = White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 21.sp
-                        )
-                    },
-                    navigationIcon = {
+            containerColor = Color.White
+        ) { padding ->
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .background(Color.White)
+            ) {
+                val screenHeight = maxHeight
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         IconButton(
                             onClick = {
                                 scope.launch {
@@ -465,177 +463,127 @@ fun VpnScreen(
                             }
                         ) {
                             Icon(
-                                Icons.Default.Menu,
+                                imageVector = Icons.Default.Menu,
                                 contentDescription = "Menu",
-                                tint = White
+                                tint = Color.Black
                             )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = BackgroundTop
-                    )
-                )
-            }
-        ) { padding ->
 
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                BackgroundTop,
-                                BackgroundMiddle,
-                                BackgroundTop
-                            )
-                        )
-                    )
-            ) {
-                val compact = maxHeight < 650.dp
-
-                val globeSize = minOf(
-                    maxWidth * 0.62f,
-                    maxHeight * if (compact) 0.31f else 0.36f
-                )
-
-                val powerSize = if (compact) 88.dp else 104.dp
-                val cardHeight = if (compact) 78.dp else 88.dp
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceEvenly
-                ) {
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SpeedIndicator(
-                            value = "0 KB/s",
-                            color = DownloadGreen,
-                            icon = Icons.Default.ArrowDownward
+                        Text(
+                            text = "MOB Net",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Red
                         )
 
-                        SpeedIndicator(
-                            value = "0 KB/s",
-                            color = UploadRed,
-                            icon = Icons.Default.ArrowUpward
-                        )
+                        Spacer(modifier = Modifier.size(48.dp))
                     }
+
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     Globe(
                         modifier = Modifier
-                            .width(globeSize)
-                            .height(globeSize)
+                            .size(screenHeight * 0.20f)
                     )
 
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            timer,
-                            color = White,
-                            fontSize = if (compact) 24.sp else 28.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Spacer(modifier = Modifier.height(20.dp))
 
-                        Text(
-                            if (connected) "Ligação iniciada" else "Desligado",
-                            color = if (connected) {
-                                DownloadGreen
-                            } else {
-                                White.copy(alpha = 0.7f)
-                            },
-                            fontSize = 13.sp
-                        )
-                    }
+                    Text(
+                        text = if (connected) "CONECTADO"
+                        else if (connecting) "A CONECTAR..."
+                        else "DESLIGADO",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (connected) Color(0xFF00AA55)
+                        else if (connecting) Color.Red
+                        else Color.DarkGray
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = "Tempo: ${connectionTime}s",
+                        fontSize = 14.sp,
+                        color = Color.DarkGray
+                    )
+
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(0.82f),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        MenuCard(
-                            icon = Icons.Default.LocationOn,
-                            label = "Servidores",
-                            value = if (loadingServers) {
-                                "A carregar..."
-                            } else {
-                                server.ifBlank { "Indisponível" }
-                            },
-                            iconColor = UploadRed,
-                            cardHeight = cardHeight,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            showServer = true
-                        }
+                        SpeedIndicator(
+                            title = "DOWNLOAD",
+                            value = downloadSpeed,
+                            icon = Icons.Default.Download
+                        )
 
-                        MenuCard(
-                            icon = Icons.Default.Settings,
-                            label = "Configurações",
-                            value = protocol.ifBlank { "Indisponível" },
-                            iconColor = NeonBlue,
-                            cardHeight = cardHeight,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            showSettings = true
-                        }
+                        SpeedIndicator(
+                            title = "UPLOAD",
+                            value = uploadSpeed,
+                            icon = Icons.Default.Upload
+                        )
                     }
 
-                    val powerColor by animateColorAsState(
-                        targetValue = if (connected) {
-                            DownloadGreen
-                        } else {
-                            DarkBlue
-                        },
-                        label = "Power color"
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    MenuCard(
+                        title = selectedServer?.name ?: "Selecionar servidor",
+                        subtitle = selectedServer?.host ?: "Nenhum servidor selecionado",
+                        icon = Icons.Default.Dns,
+                        onClick = {
+                            showServer = true
+                        }
                     )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    MenuCard(
+                        title = selectedProtocol,
+                        subtitle = "Selecionar protocolo",
+                        icon = Icons.Default.Security,
+                        onClick = {
+                            showProtocol = true
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(24.dp))
 
                     Button(
                         onClick = {
-                            if (connected) {
+                            if (!connected && !connecting) {
+                                connecting = true
+                                logs = logs + "A iniciar ligação..."
+
+                                onConnect()
+
+                                connected = true
+                                connecting = false
+                                logs = logs + "Pedido de ligação enviado"
+                            } else {
                                 onDisconnect()
                                 connected = false
-                                elapsedSeconds = 0
-                                logs.add("VPN desligada")
-                            } else if (selectedServer == null) {
-                                Toast.makeText(
-                                    context,
-                                    "Não há servidor disponível.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            } else {
-                                onConnect()
-                                connected = true
-                                elapsedSeconds = 0
-                                logs.add(
-                                    "Pedido de ligação: ${selectedServer.name} | " +
-                                    "${selectedServer.protocol}"
-                                )
+                                connecting = false
+                                logs = logs + "Ligação desligada"
                             }
                         },
-                        modifier = Modifier.size(powerSize),
+                        modifier = Modifier
+                            .size(150.dp),
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = powerColor
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(
-                            3.dp,
-                            NeonBlue
-                        ),
-                        contentPadding = PaddingValues(0.dp)
+                            containerColor = if (connected) {
+                                Color(0xFF00C853)
+                            } else {
+                                Color(0xFFE53935)
+                            }
+                        )
                     ) {
                         Icon(
-                            Icons.Default.PowerSettingsNew,
+                            imageVector = Icons.Default.PowerSettingsNew,
                             contentDescription = "Ligar ou desligar",
-                            tint = White,
-                            modifier = Modifier.size(
-                                if (compact) 42.dp else 50.dp
-                            )
+                            tint = Color.White,
+                            modifier = Modifier.size(64.dp)
                         )
                     }
                 }
@@ -643,190 +591,226 @@ fun VpnScreen(
         }
     }
         if (showServer) {
-        when {
-            loadingServers -> {
-                AlertDialog(
-                    onDismissRequest = { showServer = false },
-                    containerColor = DarkBlue,
-                    title = {
-                        Text("Servidores", color = White)
-                    },
-                    text = {
-                        CircularProgressIndicator(color = NeonBlue)
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showServer = false }) {
-                            Text("Fechar", color = White)
-                        }
-                    }
-                )
-            }
+        AlertDialog(
+            onDismissRequest = {
+                showServer = false
+            },
+            title = {
+                Text("Selecionar servidor")
+            },
+            text = {
+                if (servers.isEmpty()) {
+                    Text("Nenhum servidor disponível.")
+                } else {
+                    Column {
+                        servers.forEach { server ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedServer = server
+                                        showServer = false
+                                    }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Dns,
+                                    contentDescription = null
+                                )
 
-            servers.isEmpty() -> {
-                AlertDialog(
-                    onDismissRequest = { showServer = false },
-                    containerColor = DarkBlue,
-                    title = {
-                        Text("Servidores", color = White)
-                    },
-                    text = {
-                        Text(
-                            firebaseError.ifBlank {
-                                "Nenhum servidor disponível no momento."
-                            },
-                            color = White
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showServer = false }) {
-                            Text("Fechar", color = DownloadGreen)
-                        }
-                    }
-                )
-            }
+                                Spacer(
+                                    modifier = Modifier.width(12.dp)
+                                )
 
-            else -> {
-                AlertDialog(
-                    onDismissRequest = { showServer = false },
-                    containerColor = DarkBlue,
-                    title = {
-                        Text(
-                            "Selecionar servidor",
-                            color = White,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    text = {
-                        Column(
-                            modifier = Modifier
-                                .heightIn(max = 350.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            servers.forEach { item ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            server = item.name
-                                            protocol = item.protocol
-                                            logs.add(
-                                                "Servidor selecionado: ${item.name}"
-                                            )
-                                            showServer = false
-                                        }
-                                        .padding(vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = selectedServer?.id == item.id,
-                                        onClick = {
-                                            server = item.name
-                                            protocol = item.protocol
-                                            logs.add(
-                                                "Servidor selecionado: ${item.name}"
-                                            )
-                                            showServer = false
-                                        },
-                                        colors = RadioButtonDefaults.colors(
-                                            selectedColor = DownloadGreen,
-                                            unselectedColor = White
-                                        )
+                                Column {
+                                    Text(
+                                        text = server.name,
+                                        fontWeight = FontWeight.Bold
                                     )
 
-                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "${server.host}:${server.port}",
+                                        fontSize = 12.sp
+                                    )
+                                }
 
-                                    Column {
-                                        Text(
-                                            item.name,
-                                            color = White,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            item.protocol,
-                                            color = DownloadGreen,
-                                            fontSize = 12.sp
-                                        )
-                                    }
+                                Spacer(
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                if (selectedServer?.id == server.id) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "Selecionado",
+                                        tint = Color(0xFF00AA55)
+                                    )
                                 }
                             }
                         }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showServer = false }) {
-                            Text("Fechar", color = DownloadGreen)
-                        }
-                    }
-                )
-            }
-        }
-    }
-
-    if (showSettings) {
-        if (availableProtocols.isEmpty()) {
-            AlertDialog(
-                onDismissRequest = { showSettings = false },
-                containerColor = DarkBlue,
-                title = {
-                    Text("Protocolos", color = White)
-                },
-                text = {
-                    Text(
-                        if (loadingServers) {
-                            "A carregar protocolos..."
-                        } else {
-                            "Nenhum protocolo disponível no Firestore."
-                        },
-                        color = White
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = { showSettings = false }) {
-                        Text("Fechar", color = DownloadGreen)
                     }
                 }
-            )
-        } else {
-            SelectionDialog(
-                title = "Selecionar protocolo",
-                options = availableProtocols,
-                selected = protocol,
-                onSelect = { chosenProtocol ->
-                    protocol = chosenProtocol
-
-                    val matchingServer = servers.firstOrNull {
-                        it.protocol == chosenProtocol
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showServer = false
                     }
+                ) {
+                    Text("Fechar")
+                }
+            }
+        )
+    }
 
-                    if (matchingServer != null) {
-                        server = matchingServer.name
+    if (showProtocol) {
+        AlertDialog(
+            onDismissRequest = {
+                showProtocol = false
+            },
+            title = {
+                Text("Selecionar protocolo")
+            },
+            text = {
+                Column {
+                    listOf(
+                        "SSH Tunnel",
+                        "V2Ray VMess",
+                        "UDP"
+                    ).forEach { protocol ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedProtocol = protocol
+                                    showProtocol = false
+                                }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = protocol,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            if (selectedProtocol == protocol) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Selecionado",
+                                    tint = Color(0xFF00AA55)
+                                )
+                            }
+                        }
                     }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showProtocol = false
+                    }
+                ) {
+                    Text("Fechar")
+                }
+            }
+        )
+    }
 
-                    logs.add("Protocolo selecionado: $chosenProtocol")
-                    showSettings = false
-                },
-                onDismiss = { showSettings = false }
-            )
-        }
+    if (showIP) {
+        AlertDialog(
+            onDismissRequest = {
+                showIP = false
+            },
+            title = {
+                Text("Endereço IP")
+            },
+            text = {
+                Column {
+                    Text("IP público:")
+
+                    Spacer(
+                        modifier = Modifier.height(8.dp)
+                    )
+
+                    Text(
+                        text = publicIP,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showIP = false
+                    }
+                ) {
+                    Text("Fechar")
+                }
+            }
+        )
+    }
+
+    if (showUsage) {
+        AlertDialog(
+            onDismissRequest = {
+                showUsage = false
+            },
+            title = {
+                Text("Consumo diário")
+            },
+            text = {
+                Column {
+                    Text("Dados recebidos:")
+
+                    Text(
+                        text = formatData(dailyUsage.download),
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(
+                        modifier = Modifier.height(12.dp)
+                    )
+
+                    Text("Dados enviados:")
+
+                    Text(
+                        text = formatData(dailyUsage.upload),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showUsage = false
+                    }
+                ) {
+                    Text("Fechar")
+                }
+            }
+        )
     }
 
     if (showLogs) {
         AlertDialog(
-            onDismissRequest = { showLogs = false },
-            containerColor = DarkBlue,
+            onDismissRequest = {
+                showLogs = false
+            },
             title = {
-                Text("Registos", color = White)
+                Text("Registos")
             },
             text = {
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 350.dp)
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    logs.forEach { item ->
+                    logs.forEach { log ->
                         Text(
-                            "• $item",
-                            color = White,
-                            modifier = Modifier.padding(vertical = 5.dp),
+                            text = "• $log",
+                            modifier = Modifier.padding(vertical = 4.dp),
                             fontSize = 13.sp
                         )
                     }
@@ -835,105 +819,10 @@ fun VpnScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        logs.clear()
-                        logs.add("Registos limpos")
+                        showLogs = false
                     }
                 ) {
-                    Text("Limpar", color = DownloadGreen)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLogs = false }) {
-                    Text("Fechar", color = White)
-                }
-            }
-        )
-    }
-
-    if (showIp) {
-        AlertDialog(
-            onDismissRequest = { showIp = false },
-            containerColor = DarkBlue,
-            title = {
-                Text("Verificação de IP", color = White)
-            },
-            text = {
-                Column {
-                    if (ipLoading) {
-                        CircularProgressIndicator(color = NeonBlue)
-                    } else {
-                        Text(ipInfo, color = White)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { ipRefresh++ }) {
-                    Text("Atualizar", color = DownloadGreen)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showIp = false }) {
-                    Text("Fechar", color = White)
-                }
-            }
-        )
-    }
-
-    if (showDaily) {
-        val total = dailyUsage.download + dailyUsage.upload
-
-        AlertDialog(
-            onDismissRequest = { showDaily = false },
-            containerColor = DarkBlue,
-            title = {
-                Text("Consumo diário", color = White)
-            },
-            text = {
-                Column {
-                    if (!dailyUsage.available) {
-                        Text(
-                            "Não foi possível obter as estatísticas de tráfego.",
-                            color = White
-                        )
-                    } else {
-                        Text(
-                            "Download: ${formatData(dailyUsage.download)}",
-                            color = DownloadGreen
-                        )
-
-                        Spacer(Modifier.height(8.dp))
-
-                        Text(
-                            "Upload: ${formatData(dailyUsage.upload)}",
-                            color = UploadRed
-                        )
-
-                        Spacer(Modifier.height(8.dp))
-
-                        Text(
-                            "Total: ${formatData(total)}",
-                            color = White,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Text(
-                        "Valores aproximados do tráfego desta aplicação.",
-                        color = White.copy(alpha = 0.65f),
-                        fontSize = 11.sp
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { dailyRefresh++ }) {
-                    Text("Atualizar", color = DownloadGreen)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDaily = false }) {
-                    Text("Fechar", color = White)
+                    Text("Fechar")
                 }
             }
         )
