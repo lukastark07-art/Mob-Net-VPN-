@@ -15,9 +15,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -216,8 +216,7 @@ private suspend fun fetchPublicIp(): String =
             "Erro ao verificar o IP. Verifica a Internet."
         }
     }
-
-@OptIn(ExperimentalMaterial3Api::class)
+    @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VpnScreen(
     onConnect: () -> Unit,
@@ -363,26 +362,6 @@ fun VpnScreen(
                             )
                         }
                     },
-                    actions = {
-                        Row(
-                            modifier = Modifier
-                                .clickable { showLogs = true }
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Registos",
-                                color = White,
-                                fontSize = 13.sp
-                            )
-
-                            Icon(
-                                Icons.Default.ChevronRight,
-                                contentDescription = "Abrir registos",
-                                tint = White
-                            )
-                        }
-                    },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = BackgroundTop
                     )
@@ -390,9 +369,10 @@ fun VpnScreen(
             }
         ) { padding ->
 
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(padding)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -402,134 +382,149 @@ fun VpnScreen(
                             )
                         )
                     )
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(16.dp))
+                val compact = maxHeight < 650.dp
 
-                Row(
+                val globeSize = minOf(
+                    maxWidth * 0.62f,
+                    maxHeight * if (compact) 0.31f else 0.36f
+                )
+
+                val powerSize = if (compact) 88.dp else 104.dp
+                val cardHeight = if (compact) 78.dp else 88.dp
+
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    SpeedIndicator(
-                        title = "Download",
-                        value = "0 KB/s",
-                        color = DownloadGreen,
-                        icon = Icons.Default.ArrowDownward
-                    )
 
-                    SpeedIndicator(
-                        title = "Upload",
-                        value = "0 KB/s",
-                        color = UploadRed,
-                        icon = Icons.Default.ArrowUpward
-                    )
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                Globe(
-                    modifier = Modifier
-                        .fillMaxWidth(0.78f)
-                        .aspectRatio(1f)
-                )
-
-                Spacer(Modifier.height(18.dp))
-
-                Text(
-                    timer,
-                    color = White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Text(
-                    if (connected) "Ligação iniciada" else "Desligado",
-                    color = if (connected) {
-                        DownloadGreen
-                    } else {
-                        White.copy(alpha = 0.7f)
-                    },
-                    fontSize = 14.sp
-                )
-
-                Spacer(Modifier.height(26.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(0.9f),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    MenuCard(
-                        icon = Icons.Default.LocationOn,
-                        label = "Servidores",
-                        value = server,
-                        iconColor = UploadRed,
-                        modifier = Modifier.weight(1f)
+                    // Indicadores de velocidade: sem os textos Download e Upload.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        showServer = true
+                        SpeedIndicator(
+                            value = "0 KB/s",
+                            color = DownloadGreen,
+                            icon = Icons.Default.ArrowDownward
+                        )
+
+                        SpeedIndicator(
+                            value = "0 KB/s",
+                            color = UploadRed,
+                            icon = Icons.Default.ArrowUpward
+                        )
                     }
 
-                    MenuCard(
-                        icon = Icons.Default.Settings,
-                        label = "Configurações",
-                        value = protocol,
-                        iconColor = NeonBlue,
-                        modifier = Modifier.weight(1f)
+                    Globe(
+                        modifier = Modifier
+                            .width(globeSize)
+                            .height(globeSize)
+                    )
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        showSettings = true
+                        Text(
+                            timer,
+                            color = White,
+                            fontSize = if (compact) 24.sp else 28.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Text(
+                            if (connected) {
+                                "Ligação iniciada"
+                            } else {
+                                "Desligado"
+                            },
+                            color = if (connected) {
+                                DownloadGreen
+                            } else {
+                                White.copy(alpha = 0.7f)
+                            },
+                            fontSize = 13.sp
+                        )
                     }
-                }
 
-                Spacer(Modifier.height(32.dp))
-
-                val powerColor by animateColorAsState(
-                    targetValue = if (connected) {
-                        DownloadGreen
-                    } else {
-                        DarkBlue
-                    },
-                    label = "Power color"
-                )
-
-                Button(
-                    onClick = {
-                        if (connected) {
-                            onDisconnect()
-                            connected = false
-                            elapsedSeconds = 0
-                            logs.add("VPN desligada")
-                        } else {
-                            onConnect()
-                            connected = true
-                            elapsedSeconds = 0
-                            logs.add(
-                                "Pedido de ligação: $server | $protocol"
-                            )
+                    // As duas caixas têm a mesma largura.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(0.82f),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        MenuCard(
+                            icon = Icons.Default.LocationOn,
+                            label = "Servidores",
+                            value = server,
+                            iconColor = UploadRed,
+                            cardHeight = cardHeight,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            showServer = true
                         }
-                    },
-                    modifier = Modifier.size(112.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = powerColor
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(
-                        3.dp,
-                        NeonBlue
-                    ),
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Icon(
-                        Icons.Default.PowerSettingsNew,
-                        contentDescription = "Ligar ou desligar",
-                        tint = White,
-                        modifier = Modifier.size(54.dp)
-                    )
-                }
 
-                Spacer(Modifier.height(36.dp))
+                        MenuCard(
+                            icon = Icons.Default.Settings,
+                            label = "Configurações",
+                            value = protocol,
+                            iconColor = NeonBlue,
+                            cardHeight = cardHeight,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            showSettings = true
+                        }
+                    }
+
+                    val powerColor by animateColorAsState(
+                        targetValue = if (connected) {
+                            DownloadGreen
+                        } else {
+                            DarkBlue
+                        },
+                        label = "Power color"
+                    )
+
+                    Button(
+                        onClick = {
+                            if (connected) {
+                                onDisconnect()
+                                connected = false
+                                elapsedSeconds = 0
+                                logs.add("VPN desligada")
+                            } else {
+                                onConnect()
+                                connected = true
+                                elapsedSeconds = 0
+                                logs.add(
+                                    "Pedido de ligação: $server | $protocol"
+                                )
+                            }
+                        },
+                        modifier = Modifier.size(powerSize),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = powerColor
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            3.dp,
+                            NeonBlue
+                        ),
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.PowerSettingsNew,
+                            contentDescription = "Ligar ou desligar",
+                            tint = White,
+                            modifier = Modifier.size(
+                                if (compact) 42.dp else 50.dp
+                            )
+                        )
+                    }
+                }
             }
         }
     }
@@ -634,7 +629,7 @@ fun VpnScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showIp = false }) {
-                  Text("Fechar", color = White)
+                    Text("Fechar", color = White)
                 }
             }
         )
@@ -700,7 +695,6 @@ fun VpnScreen(
         )
     }
 }
-
 @Composable
 private fun DrawerOption(
     icon: ImageVector,
@@ -770,7 +764,10 @@ private fun SelectionDialog(
 
                         Spacer(Modifier.width(8.dp))
 
-                        Text(option, color = White)
+                        Text(
+                            option,
+                            color = White
+                        )
                     }
                 }
             }
@@ -785,33 +782,21 @@ private fun SelectionDialog(
 
 @Composable
 private fun SpeedIndicator(
-    title: String,
     value: String,
     color: Color,
     icon: ImageVector
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally
+    Row(
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(18.dp)
-            )
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(20.dp)
+        )
 
-            Spacer(Modifier.width(5.dp))
-
-            Text(
-                title,
-                color = color,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        Spacer(Modifier.width(6.dp))
 
         Text(
             value,
@@ -828,25 +813,26 @@ private fun MenuCard(
     label: String,
     value: String,
     iconColor: Color,
+    cardHeight: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Card(
         onClick = onClick,
-        modifier = modifier.height(94.dp),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.height(cardHeight),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = DarkBlue.copy(alpha = 0.85f)
         ),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            NeonBlue.copy(alpha = 0.6f)
+            NeonBlue.copy(alpha = 0.35f)
         )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(horizontal = 5.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -854,22 +840,23 @@ private fun MenuCard(
                 icon,
                 contentDescription = null,
                 tint = iconColor,
-                modifier = Modifier.size(23.dp)
+                modifier = Modifier.size(21.dp)
             )
 
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
 
             Text(
                 label,
                 color = White,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
 
             Text(
                 value,
-                color = White.copy(alpha = 0.7f),
+                color = DownloadGreen,
                 fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
         }
