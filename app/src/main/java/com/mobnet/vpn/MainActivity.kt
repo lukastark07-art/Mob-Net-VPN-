@@ -414,25 +414,29 @@ fun VpnScreen(
     )
 
     Box(
+    modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 150.dp, max = 200.dp),
+    contentAlignment = Alignment.Center
+) {
+    Globe(
         modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        BackgroundTop,
-                        BackgroundMiddle,
-                        DarkBlue
+            .fillMaxHeight()
+            .aspectRatio(1f)
+    )
+    }
                     )
                 )
             )
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
-                .padding(top = 18.dp, bottom = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+    modifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 14.dp)
+        .padding(top = 8.dp, bottom = 8.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.SpaceEvenly
+)
         ) {
 
             Row(
@@ -524,14 +528,14 @@ fun VpnScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 SpeedIndicator(
-                    title = "DOWNLOAD",
+                   
                     value = downloadSpeed,
                     icon = Icons.Default.ArrowDownward,
                     color = DownloadGreen
                 )
 
                 SpeedIndicator(
-                    title = "UPLOAD",
+                    
                     value = uploadSpeed,
                     icon = Icons.Default.ArrowUpward,
                     color = UploadRed
@@ -551,12 +555,7 @@ fun VpnScreen(
                 fontWeight = FontWeight.Bold
             )
 
-            Text(
-                text = "CONNECTION TIME",
-                color = White.copy(alpha = 0.65f),
-                fontSize = 11.sp,
-                letterSpacing = 2.sp
-            )
+           
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -575,7 +574,7 @@ fun VpnScreen(
             MenuCard(
                 icon = Icons.Default.Settings,
                 title = "CONFIGURAÇÕES",
-                subtitle = "Configurações da ligação",
+                subtitle = "Escolher Configurações",
                 iconColor = ContinentColor,
                 onClick = {
                     logs = logs + "Configurações selecionadas."
@@ -773,7 +772,7 @@ fun VpnScreen(
                     "Download: ${formatData(dailyUsage.download)}\n" +
                     "Upload: ${formatData(dailyUsage.upload)}"
                 } else {
-                    "Não foi possível consultar o consumo."
+                    "O consumo de Upload e Download é 0MB/s."
                 },
                 onDismiss = { showUsageDialog = false }
             )
