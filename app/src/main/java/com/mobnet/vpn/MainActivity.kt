@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,7 +26,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.firestore.FirebaseFirestore
@@ -238,9 +237,7 @@ private fun listenToServers(
         .addSnapshotListener { snapshot, error ->
 
             if (error != null) {
-                onError(
-                    "Erro ao carregar servidores: ${error.localizedMessage}"
-                )
+                onError("Erro ao carregar servidores: ${error.localizedMessage}")
                 return@addSnapshotListener
             }
 
@@ -271,18 +268,13 @@ private fun listenToServers(
                     payload = document.getString("payload").orEmpty()
                 )
             }.filter {
-                it.name.isNotBlank() && it.protocol.isNotBlank()
+                it.name.isNotBlank() &&
+                it.protocol.isNotBlank()
             }
 
             onUpdate(result)
         }
 }
-
-// ----------------------------------------------------
-// ECRÃ PRINCIPAL
-// ----------------------------------------------------
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VpnScreen(
     onConnect: () -> Unit,
@@ -291,69 +283,81 @@ fun VpnScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var connected by remember { mutableStateOf(false) }
-    var connecting by remember { mutableStateOf(false) }
+    var isConnected by remember { mutableStateOf(false) }
+    var isConnecting by remember { mutableStateOf(false) }
+    var connectionSeconds by remember { mutableIntStateOf(0) }
 
     var selectedServer by remember {
         mutableStateOf<ServerConfig?>(null)
     }
 
-    var selectedProtocol by remember {
-        mutableStateOf("SSH Tunnel")
-    }
-
-    var showServer by remember { mutableStateOf(false) }
-    var showProtocol by remember { mutableStateOf(false) }
-    var showIP by remember { mutableStateOf(false) }
-    var showUsage by remember { mutableStateOf(false) }
-    var showLogs by remember { mutableStateOf(false) }
-
-    val drawerState = rememberDrawerState(
-        initialValue = DrawerValue.Closed
-    )
-
     var servers by remember {
         mutableStateOf<List<ServerConfig>>(emptyList())
     }
 
-    var publicIP by remember {
+    var showServerDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var showDrawer by remember {
+        mutableStateOf(false)
+    }
+
+    var showIpDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var showUsageDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var showLogsDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var showAdminDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var showAboutDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var publicIp by remember {
         mutableStateOf("A verificar...")
     }
 
+    var dailyUsage by remember {
+        mutableStateOf(DailyUsage(0, 0, false))
+    }
+
     var downloadSpeed by remember {
-        mutableStateOf("0 MB")
+        mutableStateOf("0 KB/s")
     }
 
     var uploadSpeed by remember {
-        mutableStateOf("0 MB")
-    }
-
-    var connectionTime by remember {
-        mutableLongStateOf(0L)
+        mutableStateOf("0 KB/s")
     }
 
     var logs by remember {
-        mutableStateOf(listOf("MOB Net VPN iniciado"))
-    }
-
-    var dailyUsage by remember {
-        mutableStateOf(readDailyUsage(context))
+        mutableStateOf(listOf("MOB Net VPN iniciado."))
     }
 
     DisposableEffect(Unit) {
         val registration = listenToServers(
-            onUpdate = { result ->
-                servers = result
-                if (selectedServer == null && result.isNotEmpty()) {
-                    selectedServer = result.first()
+            onUpdate = { updatedServers ->
+                servers = updatedServers
+
+                if (selectedServer == null) {
+                    selectedServer = updatedServers.firstOrNull()
+                } else {
+                    selectedServer = updatedServers.find {
+                        it.id == selectedServer?.id
+                    } ?: updatedServers.firstOrNull()
                 }
             },
             onError = { message ->
-                Toast.makeText(
-                    context,
-                    message,
-                    Toast.LENGTH_SHORT
-                ).show()
+                logs = logs + message
             }
         )
 
@@ -362,538 +366,601 @@ fun VpnScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            publicIP = fetchPublicIp()
-            delay(30000)
-        }
-    }
-
-    LaunchedEffect(connected) {
-        if (connected) {
-            while (connected) {
-                delay(1000)
-                connectionTime++
-            }
-        } else {
-            connectionTime = 0
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            val received = TrafficStats.getUidRxBytes(Process.myUid())
-            val sent = TrafficStats.getUidTxBytes(Process.myUid())
-
-            downloadSpeed = formatData(received.coerceAtLeast(0))
-            uploadSpeed = formatData(sent.coerceAtLeast(0))
-            dailyUsage = readDailyUsage(context)
-
+    LaunchedEffect(isConnected) {
+        while (isConnected) {
             delay(1000)
+            connectionSeconds++
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = DarkBlue
-            ) {
-                Text(
-                    text = "MOB Net VPN",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = White,
-                    modifier = Modifier.padding(20.dp)
-                )
+    LaunchedEffect(Unit) {
+        var previousDownload = TrafficStats.getUidRxBytes(Process.myUid())
+        var previousUpload = TrafficStats.getUidTxBytes(Process.myUid())
 
-                HorizontalDivider(color = NeonBlue)
+        while (true) {
+            delay(1000)
 
-                DrawerOption(
-                    title = "Endereço IP",
-                    icon = Icons.Default.Language,
-                    color = White
-                ) {
-                    scope.launch {
-                        drawerState.close()
-                        showIP = true
-                    }
-                }
+            val currentDownload =
+                TrafficStats.getUidRxBytes(Process.myUid())
 
-                DrawerOption(
-                    title = "Consumo diário",
-                    icon = Icons.Default.DataUsage,
-                    color = White
-                ) {
-                    scope.launch {
-                        drawerState.close()
-                        showUsage = true
-                    }
-                }
+            val currentUpload =
+                TrafficStats.getUidTxBytes(Process.myUid())
 
-                DrawerOption(
-                    title = "Registos",
-                    icon = Icons.Default.List,
-                    color = White
-                ) {
-                    scope.launch {
-                        drawerState.close()
-                        showLogs = true
-                    }
-                }
+            if (currentDownload >= 0 && currentUpload >= 0) {
+                val downloadDifference =
+                    (currentDownload - previousDownload).coerceAtLeast(0)
+
+                val uploadDifference =
+                    (currentUpload - previousUpload).coerceAtLeast(0)
+
+                downloadSpeed = formatSpeed(downloadDifference)
+                uploadSpeed = formatSpeed(uploadDifference)
+
+                previousDownload = currentDownload
+                previousUpload = currentUpload
             }
+
+            dailyUsage = readDailyUsage(context)
         }
-    ) {
-        Scaffold(
-            containerColor = BackgroundTop
-        ) { padding ->
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                BackgroundTop,
-                                BackgroundMiddle,
-                                DarkBlue
-                            )
-                        )
+    }
+
+    val connectionColor by animateColorAsState(
+        targetValue = when {
+            isConnected -> DownloadGreen
+            isConnecting -> UploadRed
+            else -> NeonBlue
+        },
+        label = "connectionColor"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        BackgroundTop,
+                        BackgroundMiddle,
+                        DarkBlue
                     )
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(top = 18.dp, bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                val screenHeight = maxHeight
+                IconButton(
+                    onClick = { showDrawer = true }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Menu,
+                        contentDescription = "Menu",
+                        tint = White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
 
                 Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    drawerState.open()
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = "Menu",
-                                tint = White
-                            )
-                        }
-
-                        Text(
-                            text = "MOB Net",
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.Red
-                        )
-
-                        Spacer(modifier = Modifier.size(48.dp))
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Globe(
-                        modifier = Modifier.size(
-                            (screenHeight * 0.20f).coerceAtMost(180.dp)
-                        )
+                    Text(
+                        text = "MOB NET",
+                        color = White,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.sp
                     )
 
-                    Spacer(modifier = Modifier.height(20.dp))
-
                     Text(
-                        text = when {
-                            connected -> "CONECTADO"
-                            connecting -> "A CONECTAR..."
-                            else -> "DESLIGADO"
-                        },
-                        fontSize = 18.sp,
+                        text = "VPN",
+                        color = ContinentColor,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = when {
-                            connected -> DownloadGreen
-                            connecting -> UploadRed
-                            else -> White
+                        letterSpacing = 5.sp
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        scope.launch {
+                            publicIp = fetchPublicIp()
+                            showIpDialog = true
                         }
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "Tempo: ${connectionTime}s",
-                        fontSize = 14.sp,
-                        color = White
-                    )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        SpeedIndicator(
-                            value = downloadSpeed,
-                            color = DownloadGreen,
-                            icon = Icons.Default.Download
-                        )
-
-                        SpeedIndicator(
-                            value = uploadSpeed,
-                            color = UploadRed,
-                            icon = Icons.Default.Upload
-                        )
                     }
-
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    MenuCard(
-                        icon = Icons.Default.Dns,
-                        label = "SERVIDOR",
-                        value = selectedServer?.name ?: "Selecionar servidor",
-                        iconColor = NeonBlue,
-                        cardHeight = 75.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { showServer = true }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Public,
+                        contentDescription = "IP",
+                        tint = White,
+                        modifier = Modifier.size(26.dp)
                     )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    MenuCard(
-                        icon = Icons.Default.Security,
-                        label = "PROTOCOLO",
-                        value = selectedProtocol,
-                        iconColor = DownloadGreen,
-                        cardHeight = 75.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { showProtocol = true }
-                    )
-
-                    Spacer(modifier = Modifier.height(28.dp))
-
-                    Button(
-                        onClick = {
-                            if (!connected && !connecting) {
-                                connecting = true
-                                logs = logs + "Pedido de ligação enviado"
-                                onConnect()
-                                connected = true
-                                connecting = false
-                            } else {
-                                onDisconnect()
-                                connected = false
-                                connecting = false
-                                logs = logs + "Pedido para desligar enviado"
-                            }
-                        },
-                        modifier = Modifier.size(150.dp),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (connected) {
-                                Color(0xFF00C853)
-                            } else {
-                                Color(0xFFE53935)
-                            }
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PowerSettingsNew,
-                            contentDescription = "Ligar ou desligar",
-                            tint = White,
-                            modifier = Modifier.size(64.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(30.dp))
                 }
             }
-        }
-    }
 
-    if (showServer) {
-        AlertDialog(
-            onDismissRequest = { showServer = false },
-            containerColor = DarkBlue,
-            title = {
-                Text("Selecionar servidor", color = White)
-            },
-            text = {
-                if (servers.isEmpty()) {
-                    Text("Nenhum servidor disponível.", color = White)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = when {
+                    isConnected -> "CONNECTED"
+                    isConnecting -> "CONNECTING"
+                    else -> "READY TO CONNECT"
+                },
+                color = connectionColor,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 220.dp, max = 290.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Globe(
+                    modifier = Modifier
+                        .fillMaxWidth(0.82f)
+                        .aspectRatio(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                SpeedIndicator(
+                    title = "DOWNLOAD",
+                    value = downloadSpeed,
+                    icon = Icons.Default.ArrowDownward,
+                    color = DownloadGreen
+                )
+
+                SpeedIndicator(
+                    title = "UPLOAD",
+                    value = uploadSpeed,
+                    icon = Icons.Default.ArrowUpward,
+                    color = UploadRed
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
+                text = if (isConnected) {
+                    formatTime(connectionSeconds)
                 } else {
-                    Column(
-                        modifier = Modifier
-                            .heightIn(max = 350.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        servers.forEach { server ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        selectedServer = server
-                                        selectedProtocol = server.protocol
-                                        showServer = false
-                                    }
-                                    .padding(vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        server.name,
-                                        color = White,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        "${server.host}:${server.port}",
-                                        color = DownloadGreen,
-                                        fontSize = 12.sp
-                                    )
-                                    Text(
-                                        server.protocol,
-                                        color = White,
-                                        fontSize = 12.sp
-                                    )
-                                }
+                    "00:00:00"
+                },
+                color = White,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Bold
+            )
 
-                                if (selectedServer?.id == server.id) {
-                                    Icon(
-                                        Icons.Default.CheckCircle,
-                                        contentDescription = "Selecionado",
-                                        tint = DownloadGreen
-                                    )
-                                }
+            Text(
+                text = "CONNECTION TIME",
+                color = White.copy(alpha = 0.65f),
+                fontSize = 11.sp,
+                letterSpacing = 2.sp
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            MenuCard(
+                icon = Icons.Default.Dns,
+                title = "SERVIDORES",
+                subtitle = selectedServer?.name ?: "Selecionar servidor",
+                iconColor = NeonBlue,
+                onClick = {
+                    showServerDialog = true
+                }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            MenuCard(
+                icon = Icons.Default.Settings,
+                title = "CONFIGURAÇÕES",
+                subtitle = "Configurações da ligação",
+                iconColor = ContinentColor,
+                onClick = {
+                    logs = logs + "Configurações selecionadas."
+                    showLogsDialog = true
+                }
+            )
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(112.dp)
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                connectionColor,
+                                connectionColor.copy(alpha = 0.35f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+                    .padding(8.dp)
+                    .background(
+                        color = connectionColor,
+                        shape = CircleShape
+                    )
+                    .clickable {
+                        if (isConnecting) return@clickable
+
+                        if (isConnected) {
+                            onDisconnect()
+                            isConnected = false
+                            connectionSeconds = 0
+                            logs = logs + "Ligação desligada."
+                        } else {
+                            if (selectedServer == null) {
+                                logs = logs + "Seleciona primeiro um servidor."
+                                showServerDialog = true
+                                return@clickable
                             }
 
-                            HorizontalDivider(
-                                color = NeonBlue.copy(alpha = 0.3f)
-                            )
+                            isConnecting = true
+                            logs = logs + "A iniciar ligação..."
+
+                            scope.launch {
+                                delay(1200)
+                                onConnect()
+                                isConnecting = false
+                                isConnected = true
+                                connectionSeconds = 0
+                                logs = logs + "Pedido de ligação enviado."
+                            }
                         }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PowerSettingsNew,
+                    contentDescription = "Ligar ou desligar",
+                    tint = White,
+                    modifier = Modifier.size(55.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = when {
+                    isConnected -> "TAP TO DISCONNECT"
+                    isConnecting -> "PLEASE WAIT..."
+                    else -> "TAP TO CONNECT"
+                },
+                color = White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp
+            )
+        }
+
+        if (showDrawer) {
+            ModalNavigationDrawerContent(
+                onDismiss = { showDrawer = false },
+                onIp = {
+                    showDrawer = false
+                    scope.launch {
+                        publicIp = fetchPublicIp()
+                        showIpDialog = true
                     }
+                },
+                onUsage = {
+                    dailyUsage = readDailyUsage(context)
+                    showDrawer = false
+                    showUsageDialog = true
+                },
+                onLogs = {
+                    showDrawer = false
+                    showLogsDialog = true
+                },
+                onAdmin = {
+                    showDrawer = false
+                    showAdminDialog = true
+                },
+                onAbout = {
+                    showDrawer = false
+                    showAboutDialog = true
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showServer = false }) {
-                    Text("Fechar", color = DownloadGreen)
-                }
-            }
-        )
-    }
+            )
+        }
 
-    if (showProtocol) {
-        SelectionDialog(
-            title = "Selecionar protocolo",
-            options = listOf("SSH Tunnel", "V2Ray VMess", "UDP"),
-            selected = selectedProtocol,
-            onSelect = { protocol ->
-                selectedProtocol = protocol
-                showProtocol = false
-            },
-            onDismiss = { showProtocol = false }
-        )
-    }
-
-    if (showIP) {
-        AlertDialog(
-            onDismissRequest = { showIP = false },
-            containerColor = DarkBlue,
-            title = {
-                Text("Endereço IP", color = White)
-            },
-            text = {
-                Text(publicIP, color = White)
-            },
-            confirmButton = {
-                TextButton(onClick = { showIP = false }) {
-                    Text("Fechar", color = DownloadGreen)
-                }
-            }
-        )
-    }
-
-    if (showUsage) {
-        AlertDialog(
-            onDismissRequest = { showUsage = false },
-            containerColor = DarkBlue,
-            title = {
-                Text("Consumo diário", color = White)
-            },
-            text = {
-                Column {
-                    if (dailyUsage.available) {
+        if (showServerDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showServerDialog = false
+                },
+                containerColor = DarkBlue,
+                title = {
+                    Text(
+                        "Selecionar servidor",
+                        color = White,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    if (servers.isEmpty()) {
                         Text(
-                            "Dados recebidos: ${formatData(dailyUsage.download)}",
-                            color = White
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            "Dados enviados: ${formatData(dailyUsage.upload)}",
+                            "Nenhum servidor disponível.",
                             color = White
                         )
                     } else {
-                        Text(
-                            "Estatísticas de tráfego indisponíveis neste dispositivo.",
-                            color = White
-                        )
+                        Column {
+                            servers.forEach { server ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedServer = server
+                                            showServerDialog = false
+                                        }
+                                        .padding(vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Dns,
+                                        contentDescription = null,
+                                        tint = ContinentColor
+                                    )
+
+                                    Spacer(
+                                        modifier = Modifier.width(12.dp)
+                                    )
+
+                                    Text(
+                                        server.name,
+                                        color = White,
+                                        modifier = Modifier.weight(1f)
+                                    )
+
+                                    if (selectedServer?.id == server.id) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = ContinentColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showUsage = false }) {
-                    Text("Fechar", color = DownloadGreen)
-                }
-            }
-        )
-    }
-
-    if (showLogs) {
-        AlertDialog(
-            onDismissRequest = { showLogs = false },
-            containerColor = DarkBlue,
-            title = {
-                Text("Registos", color = White)
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 300.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    logs.forEach { log ->
-                        Text(
-                            text = "• $log",
-                            color = White,
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLogs = false }) {
-                    Text("Fechar", color = DownloadGreen)
-                }
-            }
-        )
-    }
-}
-
-// ----------------------------------------------------
-// COMPONENTES DA INTERFACE
-// ----------------------------------------------------
-
-@Composable
-private fun DrawerOption(
-    icon: ImageVector,
-    title: String,
-    color: Color,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = color
-        )
-
-        Spacer(Modifier.width(16.dp))
-
-        Text(
-            title,
-            color = White,
-            fontSize = 15.sp
-        )
-    }
-}
-
-@Composable
-private fun SelectionDialog(
-    title: String,
-    options: List<String>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = DarkBlue,
-        title = {
-            Text(
-                title,
-                color = White,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column {
-                options.forEach { option ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(option) }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showServerDialog = false
+                        }
                     ) {
-                        RadioButton(
-                            selected = selected == option,
-                            onClick = { onSelect(option) },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = DownloadGreen,
-                                unselectedColor = White
-                            )
-                        )
-
-                        Spacer(Modifier.width(8.dp))
-                        Text(option, color = White)
+                        Text("FECHAR", color = ContinentColor)
                     }
                 }
+            )
+        }
+
+        if (showIpDialog) {
+            InfoDialog(
+                title = "Endereço IP",
+                message = publicIp,
+                onDismiss = { showIpDialog = false }
+            )
+        }
+
+        if (showUsageDialog) {
+            InfoDialog(
+                title = "Consumo diário",
+                message = if (dailyUsage.available) {
+                    "Download: ${formatData(dailyUsage.download)}\n" +
+                    "Upload: ${formatData(dailyUsage.upload)}"
+                } else {
+                    "Não foi possível consultar o consumo."
+                },
+                onDismiss = { showUsageDialog = false }
+            )
+        }
+
+        if (showLogsDialog) {
+            InfoDialog(
+                title = "Registos",
+                message = logs.joinToString("\n\n"),
+                onDismiss = { showLogsDialog = false }
+            )
+        }
+
+        if (showAdminDialog) {
+            InfoDialog(
+                title = "Sobre o Administrador",
+                message = "Nome: Luka\n" +
+                    "País: Moçambique\n" +
+                    "WhatsApp: +258 851 854 873",
+                onDismiss = { showAdminDialog = false }
+            )
+        }
+
+        if (showAboutDialog) {
+            InfoDialog(
+                title = "Sobre o MOB Net VPN",
+                message = "MOB Net VPN\n" +
+                    "Aplicação Android de ligação VPN.\n\n" +
+                    "Versão: 1.0.0.0\n" +
+                    "Ano de criação: 2026\n\n" +
+                    "© 2026 MOB Net VPN. Todos os direitos reservados.",
+                onDismiss = { showAboutDialog = false }
+            )
+        }
+    }
+}
+@Composable
+fun Globe(
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val radius = size.minDimension / 2f
+            val center = Offset(
+                size.width / 2f,
+                size.height / 2f
+            )
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF31B5FF),
+                        GlobeBlue,
+                        GlobeDeepBlue,
+                        Color(0xFF00133F)
+                    ),
+                    center = center,
+                    radius = radius
+                ),
+                radius = radius,
+                center = center
+            )
+
+            drawCircle(
+                color = Color(0xFF39AFFF).copy(alpha = 0.6f),
+                radius = radius,
+                center = center,
+                style = Stroke(width = 2.dp.toPx())
+            )
+
+            val globePath = Path().apply {
+                addOval(
+                    androidx.compose.ui.geometry.Rect(
+                        left = center.x - radius,
+                        top = center.y - radius,
+                        right = center.x + radius,
+                        bottom = center.y + radius
+                    )
+                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Fechar", color = DownloadGreen)
+
+            clipPath(globePath) {
+                val continent = Path().apply {
+                    moveTo(center.x - radius * 0.75f, center.y - radius * 0.25f)
+                    lineTo(center.x - radius * 0.55f, center.y - radius * 0.55f)
+                    lineTo(center.x - radius * 0.25f, center.y - radius * 0.45f)
+                    lineTo(center.x - radius * 0.12f, center.y - radius * 0.20f)
+                    lineTo(center.x - radius * 0.30f, center.y + radius * 0.05f)
+                    lineTo(center.x - radius * 0.45f, center.y + radius * 0.25f)
+                    lineTo(center.x - radius * 0.35f, center.y + radius * 0.55f)
+                    lineTo(center.x - radius * 0.58f, center.y + radius * 0.65f)
+                    close()
+                }
+
+                drawPath(
+                    path = continent,
+                    color = ContinentColor
+                )
+
+                val secondContinent = Path().apply {
+                    moveTo(center.x + radius * 0.05f, center.y - radius * 0.55f)
+                    lineTo(center.x + radius * 0.35f, center.y - radius * 0.62f)
+                    lineTo(center.x + radius * 0.70f, center.y - radius * 0.38f)
+                    lineTo(center.x + radius * 0.55f, center.y - radius * 0.08f)
+                    lineTo(center.x + radius * 0.30f, center.y + radius * 0.02f)
+                    lineTo(center.x + radius * 0.15f, center.y + radius * 0.30f)
+                    lineTo(center.x + radius * 0.35f, center.y + radius * 0.55f)
+                    lineTo(center.x + radius * 0.12f, center.y + radius * 0.68f)
+                    lineTo(center.x - radius * 0.05f, center.y + radius * 0.35f)
+                    lineTo(center.x - radius * 0.02f, center.y + radius * 0.05f)
+                    close()
+                }
+
+                drawPath(
+                    path = secondContinent,
+                    color = ContinentColor
+                )
+
+                drawOval(
+                    color = Color.White.copy(alpha = 0.12f),
+                    topLeft = Offset(
+                        center.x - radius * 0.85f,
+                        center.y - radius * 0.25f
+                    ),
+                    size = androidx.compose.ui.geometry.Size(
+                        radius * 1.7f,
+                        radius * 0.5f
+                    ),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+
+                drawOval(
+                    color = Color.White.copy(alpha = 0.12f),
+                    topLeft = Offset(
+                        center.x - radius * 0.45f,
+                        center.y - radius * 0.95f
+                    ),
+                    size = androidx.compose.ui.geometry.Size(
+                        radius * 0.9f,
+                        radius * 1.9f
+                    ),
+                    style = Stroke(width = 1.dp.toPx())
+                )
             }
         }
-    )
+    }
 }
 
 @Composable
-private fun SpeedIndicator(
+fun SpeedIndicator(
+    title: String,
     value: String,
-    color: Color,
-    icon: ImageVector
+    icon: ImageVector,
+    color: Color
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(20.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(19.dp)
+            )
 
-        Spacer(Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(5.dp))
+
+            Text(
+                text = title,
+                color = White.copy(alpha = 0.75f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(5.dp))
 
         Text(
-            value,
+            text = value,
             color = White,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold
@@ -902,193 +969,279 @@ private fun SpeedIndicator(
 }
 
 @Composable
-private fun MenuCard(
+fun MenuCard(
     icon: ImageVector,
-    label: String,
-    value: String,
+    title: String,
+    subtitle: String,
     iconColor: Color,
-    cardHeight: Dp,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Card(
-        onClick = onClick,
-        modifier = modifier.height(cardHeight),
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = DarkBlue.copy(alpha = 0.85f)
+            containerColor = Color(0xFF062B70).copy(alpha = 0.85f)
         ),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            NeonBlue.copy(alpha = 0.35f)
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = 5.dp
         )
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 5.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxWidth()
+                .padding(17.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .size(43.dp)
+                    .background(
+                        iconColor.copy(alpha = 0.15f),
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconColor,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = title,
+                    color = White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = subtitle,
+                    color = White.copy(alpha = 0.7f),
+                    fontSize = 13.sp
+                )
+            }
+
             Icon(
-                icon,
+                imageVector = Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = iconColor,
-                modifier = Modifier.size(21.dp)
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            Text(
-                label,
-                color = White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                value,
-                color = DownloadGreen,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+                tint = White.copy(alpha = 0.7f)
             )
         }
     }
 }
 
-// ----------------------------------------------------
-// GLOBO
-// ----------------------------------------------------
-
 @Composable
-private fun Globe(
-    modifier: Modifier = Modifier
+fun ModalNavigationDrawerContent(
+    onDismiss: () -> Unit,
+    onIp: () -> Unit,
+    onUsage: () -> Unit,
+    onLogs: () -> Unit,
+    onAdmin: () -> Unit,
+    onAbout: () -> Unit
 ) {
-    Canvas(modifier = modifier) {
-        val diameter = size.minDimension
-        val left = (size.width - diameter) / 2
-        val top = (size.height - diameter) / 2
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(0.78f)
+                .background(DarkBlue)
+                .padding(20.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        "MOB NET",
+                        color = White,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
 
-        val globeRect = Rect(
-            left,
-            top,
-            left + diameter,
-            top + diameter
-        )
+                    Text(
+                        "VPN",
+                        color = ContinentColor,
+                        fontSize = 13.sp,
+                        letterSpacing = 4.sp
+                    )
+                }
 
-        val globePath = Path().apply {
-            addOval(globeRect)
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Fechar",
+                        tint = White
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(30.dp))
+
+            DrawerOption(
+                icon = Icons.Default.Public,
+                title = "Endereço IP",
+                onClick = onIp
+            )
+
+            DrawerOption(
+                icon = Icons.Default.DataUsage,
+                title = "Consumo diário",
+                onClick = onUsage
+            )
+
+            DrawerOption(
+                icon = Icons.Default.ReceiptLong,
+                title = "Registos",
+                onClick = onLogs
+            )
+
+            Spacer(modifier = Modifier.height(15.dp))
+
+            HorizontalDivider(
+                color = White.copy(alpha = 0.2f)
+            )
+
+            Spacer(modifier = Modifier.height(15.dp))
+
+            DrawerOption(
+                icon = Icons.Default.AdminPanelSettings,
+                title = "Sobre o Administrador",
+                onClick = onAdmin
+            )
+
+            DrawerOption(
+                icon = Icons.Default.Info,
+                title = "Sobre o MOB Net VPN",
+                onClick = onAbout
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            Text(
+                "MOB Net VPN © 2026",
+                color = White.copy(alpha = 0.5f),
+                fontSize = 11.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
         }
 
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    GlobeBlue,
-                    Color(0xFF0751C9),
-                    GlobeDeepBlue
-                ),
-                center = Offset(
-                    left + diameter * 0.35f,
-                    top + diameter * 0.3f
-                ),
-                radius = diameter * 0.85f
-            ),
-            radius = diameter / 2,
-            center = Offset(
-                left + diameter / 2,
-                top + diameter / 2
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(onClick = onDismiss)
+        )
+    }
+}
+
+@Composable
+fun DrawerOption(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = ContinentColor,
+            modifier = Modifier.size(23.dp)
         )
 
-        clipPath(globePath) {
-            val sx = diameter
-            val sy = diameter
+        Spacer(modifier = Modifier.width(15.dp))
 
-            val northAmerica = Path().apply {
-                moveTo(left + sx * 0.12f, top + sy * 0.22f)
-                lineTo(left + sx * 0.25f, top + sy * 0.12f)
-                lineTo(left + sx * 0.40f, top + sy * 0.15f)
-                lineTo(left + sx * 0.45f, top + sy * 0.25f)
-                lineTo(left + sx * 0.37f, top + sy * 0.32f)
-                lineTo(left + sx * 0.33f, top + sy * 0.43f)
-                lineTo(left + sx * 0.24f, top + sy * 0.39f)
-                lineTo(left + sx * 0.18f, top + sy * 0.31f)
-                close()
-            }
+        Text(
+            text = title,
+            color = White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
 
-            val centralAmerica = Path().apply {
-                moveTo(left + sx * 0.30f, top + sy * 0.40f)
-                lineTo(left + sx * 0.39f, top + sy * 0.43f)
-                lineTo(left + sx * 0.43f, top + sy * 0.51f)
-                lineTo(left + sx * 0.37f, top + sy * 0.53f)
-                close()
-            }
-
-            val southAmerica = Path().apply {
-                moveTo(left + sx * 0.39f, top + sy * 0.52f)
-                lineTo(left + sx * 0.50f, top + sy * 0.55f)
-                lineTo(left + sx * 0.53f, top + sy * 0.66f)
-                lineTo(left + sx * 0.47f, top + sy * 0.84f)
-                lineTo(left + sx * 0.42f, top + sy * 0.75f)
-                lineTo(left + sx * 0.40f, top + sy * 0.62f)
-                close()
-            }
-
-            val europeAsia = Path().apply {
-                moveTo(left + sx * 0.49f, top + sy * 0.20f)
-                lineTo(left + sx * 0.62f, top + sy * 0.14f)
-                lineTo(left + sx * 0.78f, top + sy * 0.19f)
-                lineTo(left + sx * 0.88f, top + sy * 0.30f)
-                lineTo(left + sx * 0.80f, top + sy * 0.39f)
-                lineTo(left + sx * 0.70f, top + sy * 0.35f)
-                lineTo(left + sx * 0.63f, top + sy * 0.43f)
-                lineTo(left + sx * 0.54f, top + sy * 0.36f)
-                close()
-            }
-
-            val africa = Path().apply {
-                moveTo(left + sx * 0.53f, top + sy * 0.42f)
-                lineTo(left + sx * 0.68f, top + sy * 0.42f)
-                lineTo(left + sx * 0.70f, top + sy * 0.57f)
-                lineTo(left + sx * 0.63f, top + sy * 0.76f)
-                lineTo(left + sx * 0.56f, top + sy * 0.66f)
-                lineTo(left + sx * 0.51f, top + sy * 0.53f)
-                close()
-            }
-
-            val australia = Path().apply {
-                moveTo(left + sx * 0.76f, top + sy * 0.69f)
-                lineTo(left + sx * 0.86f, top + sy * 0.66f)
-                lineTo(left + sx * 0.91f, top + sy * 0.74f)
-                lineTo(left + sx * 0.84f, top + sy * 0.82f)
-                lineTo(left + sx * 0.77f, top + sy * 0.78f)
-                close()
-            }
-
-            listOf(
-                northAmerica,
-                centralAmerica,
-                southAmerica,
-                europeAsia,
-                africa,
-                australia
-            ).forEach { path ->
-                drawPath(
-                    path = path,
+@Composable
+fun InfoDialog(
+    title: String,
+    message: String,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DarkBlue,
+        title = {
+            Text(
+                text = title,
+                color = White,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                color = White.copy(alpha = 0.85f),
+                lineHeight = 22.sp
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    "FECHAR",
                     color = ContinentColor
                 )
             }
         }
+    )
+}
 
-        drawCircle(
-            color = NeonBlue,
-            radius = diameter / 2,
-            center = Offset(
-                left + diameter / 2,
-                top + diameter / 2
-            ),
-            style = Stroke(width = 3.dp.toPx())
+private fun formatSpeed(bytesPerSecond: Long): String {
+    return if (bytesPerSecond >= 1024 * 1024) {
+        String.format(
+            Locale.getDefault(),
+            "%.2f MB/s",
+            bytesPerSecond / (1024.0 * 1024.0)
+        )
+    } else {
+        String.format(
+            Locale.getDefault(),
+            "%.1f KB/s",
+            bytesPerSecond / 1024.0
         )
     }
+}
+
+private fun formatTime(seconds: Int): String {
+    val hours = seconds / 3600
+    val minutes = (seconds % 3600) / 60
+    val remainingSeconds = seconds % 60
+
+    return String.format(
+        Locale.getDefault(),
+        "%02d:%02d:%02d",
+        hours,
+        minutes,
+        remainingSeconds
+    )
 }
